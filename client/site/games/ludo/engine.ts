@@ -1,4 +1,4 @@
-import { pickOne, type Rng } from '../kit/random.js';
+import { pickOne, secureRandom, type Rng } from '../kit/random.js';
 
 // «منچ» (ludo) for 2–4 players on one phone. The board is the classic 15 × 15 cross: a track of 52 cells
 // around it, each colour's home column of 5 cells and the centre. Each player has 4 pawns.
@@ -208,7 +208,7 @@ export function moveScore(board: LudoBoard, seat: number, move: LudoMove, rules:
 	return score + move.to * 0.3;
 }
 
-export function botMove(board: LudoBoard, seat: number, roll: number, rules: LudoRules, level: Level, rng: Rng = Math.random): LudoMove | null {
+export function botMove(board: LudoBoard, seat: number, roll: number, rules: LudoRules, level: Level, rng: Rng = secureRandom): LudoMove | null {
 	const moves = distinctMoves(legalMoves(board, seat, roll, rules));
 	if (!moves.length) return null;
 	if (level === 'easy') {
@@ -224,4 +224,4 @@ export function botMove(board: LudoBoard, seat: number, roll: number, rules: Lud
 	);
 }
 
-export const rollDie = (rng: Rng = Math.random) => 1 + Math.floor(rng() * 6);
+export const rollDie = (rng: Rng = secureRandom) => 1 + Math.floor(rng() * 6);

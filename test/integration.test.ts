@@ -207,13 +207,19 @@ describe('Roof API (integration)', { skip }, () => {
 			const c = client();
 			for (const path of ['/', '/menu', '/feedback', '/games', '/reserve', '/reserve/payment', '/reserve/invoice', '/reserve/profile', '/reserve/track', '/admin', '/admin/login']) {
 				const res = await c.get(path);
+				if (path === '/admin') {
+					// nobody signed in: the login page, without downloading the panel first
+					assert.equal(res.status, 302, path);
+					assert.equal(res.headers.get('location'), '/admin/login');
+					continue;
+				}
 				assert.equal(res.status, 200, path);
 				assert.match(res.headers.get('content-type') ?? '', /text\/html/, path);
 				assert.equal(res.headers.get('cache-control'), 'no-cache', `${path}: HTML is never cached`);
 				assert.match(res.text, /<div id="root"/, path);
 			}
 			assert.equal((await c.get('/reserve/')).status, 200);
-			assert.equal((await c.get('/admin/')).status, 200);
+			assert.equal((await dev.get('/admin/')).status, 200);
 		});
 
 		test('old addresses redirect once (301) to the new URL and keep the query', async () => {
@@ -232,7 +238,7 @@ describe('Roof API (integration)', { skip }, () => {
 				const res = await c.get(from);
 				assert.equal(res.status, 301, from);
 				assert.equal(res.headers.get('location'), to, from);
-				assert.equal((await c.get(to)).status, 200, `${to} is a real page, not another redirect`);
+				assert.equal((await dev.get(to)).status, 200, `${to} is a real page, not another redirect`);
 			}
 			// an unknown page: the 404 page with status 404 (before: a quiet redirect home, a «soft 404» for search engines)
 			const missing = await c.get('/no-such-page');
@@ -247,13 +253,14 @@ describe('Roof API (integration)', { skip }, () => {
 			assert.equal(robots.status, 200);
 			assert.match(robots.text, /Disallow: \/admin/);
 			assert.match(robots.text, /Disallow: \/api\//);
+			assert.doesNotMatch(robots.text, /Disallow: \/reserve/, 'a blocked page could not show its «noindex»');
 			assert.match(robots.text, /Sitemap: http.+\/sitemap\.xml/);
 
 			const sitemap = await c.get('/sitemap.xml');
 			assert.equal(sitemap.status, 200);
 			assert.match(sitemap.headers.get('content-type') ?? '', /xml/);
-			for (const page of ['/menu', '/feedback', '/reserve']) assert.match(sitemap.text, new RegExp(`<loc>[^<]+${page}</loc>`), page);
-			for (const page of ['/admin', '/reserve/payment', '/reserve/profile']) assert.doesNotMatch(sitemap.text, new RegExp(`${page}</loc>`), page);
+			for (const page of ['/menu', '/feedback', '/reserve', '/reserve/track']) assert.match(sitemap.text, new RegExp(`<loc>[^<]+${page}</loc>`), page);
+			for (const page of ['/admin', '/reserve/payment', '/reserve/invoice']) assert.doesNotMatch(sitemap.text, new RegExp(`${page}</loc>`), page);
 
 			const manifest = await c.get('/site.webmanifest');
 			assert.equal(manifest.status, 200);
@@ -273,6 +280,15 @@ describe('Roof API (integration)', { skip }, () => {
 			assert.match(home.text, /"@type":"CafeOrCoffeeShop"/);
 			assert.match(home.text, /"openingHoursSpecification"/);
 			assert.equal((home.text.match(/<meta name="description"/g) ?? []).length, 1, 'one description');
+			assert.match(home.text, /"alternateName":\["آول"/, 'the name as people type it');
+			for (const page of ['/', '/menu', '/feedback', '/reserve', '/reserve/profile', '/reserve/track']) {
+				const { text } = await c.get(page);
+				assert.equal((text.match(/<title>/g) ?? []).length, 1, page);
+				const title = text.match(/<title>([^<]+)</)?.[1];
+				assert.ok(text.includes(`property="og:title" content="${title}"`), `${page}: the tab and the shared link have one title`);
+				assert.match(text, /rel="canonical"/, page);
+				if (page !== '/') assert.match(text, /"@type":"BreadcrumbList"/, page);
+			}
 			const payment = await c.get('/reserve/payment');
 			assert.match(payment.text, /<meta name="robots" content="noindex, follow"/);
 			assert.doesNotMatch(payment.text, /rel="canonical"/);
@@ -286,6 +302,35 @@ describe('Roof API (integration)', { skip }, () => {
 			const { TRACKED_PAGE } = await import('../src/middleware/site-visit.js');
 			for (const page of ['/', '/menu', '/feedback', '/games', '/reserve', '/reserve/track']) assert.ok(TRACKED_PAGE.test(page), page);
 			for (const page of ['/admin', '/api/menu-types', '/uploads/products/x.webp']) assert.ok(!TRACKED_PAGE.test(page), page);
+		});
+
+		test('the menu in every form a search engine or an assistant reads: structured data, sitemap photos, llms.txt', async () => {
+			const category = await prisma.category.create({ data: { name: 'سئو', menuTypeId: cafeTypeId } });
+			const product = { description: 'با شیر\n# نه تیتر', image: 'placeholder.png', categoryId: category.id };
+			await prisma.product.create({ data: { ...product, name: 'لاته </script> $&', price: 95000 } });
+			await prisma.product.create({ data: { ...product, name: 'بی‌قیمت', price: 0, isAvailable: false } });
+			try {
+				const { publicMenu } = await import('../src/services/site-data.service.js');
+				const { withSeo } = await import('../src/web/seo.js');
+				const page = await withSeo('<html><head><title>x</title></head><body></body></html>', '/menu', await publicMenu());
+				assert.equal((page.match(/<\/head>/g) ?? []).length, 1);
+				const json = page.match(/<script type="application\/ld\+json">(\{"@context":"https:\/\/schema.org","@type":"Menu".*?)<\/script>/)?.[1] ?? '';
+				const [latte, free] = JSON.parse(json).hasMenuSection.find((s: { name: string }) => s.name === 'سئو').hasMenuItem;
+				assert.equal(latte.name, 'لاته </script> $&');
+				assert.equal(latte.offers.price, 950000, 'toman → rial');
+				assert.equal(free.offers, undefined, 'a price not filled in yet is not «free»');
+
+				const llms = await client().get('/llms.txt');
+				assert.match(llms.headers.get('content-type') ?? '', /text\/plain/);
+				assert.match(llms.text, /^# کافه/);
+				assert.match(llms.text, /- لاته <\/script> \$&: 95,000 تومان\. با شیر # نه تیتر\n/);
+				assert.match(llms.text, /- بی‌قیمت \(فعلاً ناموجود\)/);
+				assert.equal((await client().get('/llm.txt')).headers.get('location'), '/llms.txt');
+				assert.match((await client().get('/sitemap.xml')).text, /<loc>[^<]+\/menu<\/loc>\n\t\t<lastmod>/);
+			} finally {
+				await prisma.product.deleteMany({ where: { categoryId: category.id } });
+				await prisma.category.delete({ where: { id: category.id } });
+			}
 		});
 
 		test('admin pages are not indexed and CSP allows the Google map iframe only', async () => {
@@ -625,6 +670,12 @@ describe('Roof API (integration)', { skip }, () => {
 			assert.equal(res.json.product.price, 99000);
 			assert.ok(!fs.existsSync(path.join(UPLOADS, product.image)));
 			product = res.json.product;
+
+			// the small copy for the menu's cards: made when first asked for, gone with its photo
+			const thumb = await fetch(`${base}/uploads/thumbs/${product.image}`);
+			assert.equal(thumb.headers.get('content-type'), 'image/webp');
+			assert.equal((await sharp(Buffer.from(await thumb.arrayBuffer())).metadata()).width, 320);
+			for (const name of ['1700000000000-1.webp', '..%2F..%2Fpackage.json']) assert.equal((await fetch(`${base}/uploads/thumbs/${name}`)).status, 404, name);
 		});
 
 		test('a product that fails to save leaves no photo behind', async () => {
@@ -1951,7 +2002,7 @@ describe('Roof API (integration)', { skip }, () => {
 		test('pages and SMS carry the name of src/brand.ts; the old name is gone', async () => {
 			const about = await client().get('/');
 			assert.equal(about.status, 200);
-			assert.ok(about.text.includes(`<title>${BRAND.cafeFa} | منو، ساعت کاری و رزرو میز</title>`), about.text.slice(0, 400));
+			assert.ok(about.text.includes(`<title>${BRAND.cafeFa} تبریز | منو، ساعت کاری و رزرو میز</title>`), about.text.slice(0, 400));
 			assert.doesNotMatch(about.text, /%BRAND_|روف|Roof/);
 			assert.ok(about.text.includes(`href="${BRAND.logo.mark}"`), 'tab icon');
 			assert.ok((await client().get('/admin/login')).text.includes(`ورود ادمین · ${BRAND.nameEn}`));

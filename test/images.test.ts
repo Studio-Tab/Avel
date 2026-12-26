@@ -1,7 +1,7 @@
 // Product photos: every upload is re-encoded as WebP (src/lib/uploads.ts). No database needed.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import sharp from 'sharp';
+import sharp, { type SharpOptions } from 'sharp';
 import { IMAGE_MAX_SIDE, ImageError, isFinalWebp, isSafeImageName, isTempUpload, newImageName, sniffImage, toWebp } from '../src/lib/uploads.js';
 
 const solid = (width: number, height: number, channels: 3 | 4 = 3) =>
@@ -35,7 +35,7 @@ describe('product photos become WebP', () => {
 		const [w, h] = [1600, 1000];
 		const raw = Buffer.alloc(w * h * frames * 4);
 		for (let i = 0; i < raw.length; i += 4) raw.set([Math.floor(i / (w * h * 4)) * 90, 60, 160, 255], i);
-		const gif = await sharp(raw, { raw: { width: w, height: h * frames, channels: 4, pageHeight: h } } as sharp.SharpOptions)
+		const gif = await sharp(raw, { raw: { width: w, height: h * frames, channels: 4, pageHeight: h } } as SharpOptions)
 			.gif()
 			.toBuffer();
 		const meta = await sharp(await toWebp(gif), { animated: true }).metadata();

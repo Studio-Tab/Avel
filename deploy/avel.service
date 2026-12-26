@@ -1,0 +1,22 @@
+[Unit]
+Description=Avel cafe website
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=avel
+WorkingDirectory=/srv/avel/current
+ExecStart=/usr/bin/env node dist/server/server.js
+Restart=always
+RestartSec=3
+TimeoutStopSec=15
+
+# the server may only write the uploaded photos
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/srv/avel/shared/uploads
+
+[Install]
+WantedBy=multi-user.target

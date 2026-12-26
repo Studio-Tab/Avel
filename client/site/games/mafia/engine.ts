@@ -1,4 +1,4 @@
-import { shuffle, type Rng } from '../kit/random.js';
+import { secureRandom, shuffle, type Rng } from '../kit/random.js';
 
 // «مافیا» on one phone: the phone deals the roles (passed from player to player), then stays with the
 // narrator (گرداننده), who is not a player, and leads the game with it: who the mafia shoots at night, whom the
@@ -135,7 +135,7 @@ export function initialMafiaState(players: string[]): MafiaState {
 }
 
 /** Deals the roles at random and starts passing the phone. */
-export function startMafia(settings: MafiaSettings, rng: Rng = Math.random): MafiaState {
+export function startMafia(settings: MafiaSettings, rng: Rng = secureRandom): MafiaState {
 	const fitted = fitSettings(settings);
 	const roles = shuffle(rolesFor(fitted), rng);
 	return {
@@ -254,4 +254,4 @@ export function voteOut(state: MafiaState, out: number | null): MafiaState {
 }
 
 /** Same players, new roles. */
-export const playAgain = (state: MafiaState, rng: Rng = Math.random) => startMafia(state.settings, rng);
+export const playAgain = (state: MafiaState, rng: Rng = secureRandom) => startMafia(state.settings, rng);

@@ -1,3 +1,4 @@
+import { publicWorkingHours } from '../services/site-data.service.js';
 import express from 'express';
 import { queryString } from '../lib/request.js';
 import { CLOCK_TIME, CLOSING_TIME, isValidDateString } from '../lib/time.js';
@@ -11,11 +12,7 @@ export const publicRouter = express.Router();
 // Before, the page had «هر روز هفته، ۹ صبح تا ۲۴» written into it, whatever the panel said.
 publicRouter.get('/working-hours', async (_req, res, next) => {
 	try {
-		const days = await prisma.workingHour.findMany({
-			select: { dayOfWeek: true, opensAt: true, closesAt: true, isClosed: true },
-			orderBy: { dayOfWeek: 'asc' },
-		});
-		res.json({ days });
+		res.json({ days: await publicWorkingHours() });
 	} catch (error) {
 		next(error);
 	}

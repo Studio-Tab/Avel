@@ -6,6 +6,7 @@ import { cardPool, readSeen, rememberSeen } from '../kit/deck';
 import { GAME_ICONS, UI_ICONS } from '../kit/icons';
 import { rememberDecks, rememberNames, rememberedDecks, rememberedNames } from '../kit/memory';
 import { useSavedGame } from '../kit/persist';
+import { secureRandom } from '../kit/random';
 import { usePauseWhenHidden } from '../kit/screen';
 import { playSound, unlockAudio, vibrate } from '../kit/sound';
 import {
@@ -127,7 +128,7 @@ export default function SpyGame({ decks, onExit }: { decks: Deck[]; onExit: () =
 						rememberNames('players', state.settings.players);
 						rememberDecks('spy', settings.deckIds);
 						const chosenPool = cardPool(spyDecks, 'spy', settings.deckIds);
-						const fresh = startSpyGame(settings, chosenPool, new Set(readSeen('spy')), Math.random, topicsOf(settings.deckIds));
+						const fresh = startSpyGame(settings, chosenPool, new Set(readSeen('spy')), secureRandom, topicsOf(settings.deckIds));
 						if (fresh.round) rememberSeen('spy', [fresh.round.placeId], chosenPool.length);
 						setState(fresh);
 					}}
@@ -180,7 +181,7 @@ export default function SpyGame({ decks, onExit }: { decks: Deck[]; onExit: () =
 					round={round}
 					outcome={phase.outcome}
 					canContinue={pool.length >= MIN_PLACES}
-					onNext={() => newRoundFrom((avoid) => nextSpyRound(state, pool, avoid, Math.random, topicsOf(settings.deckIds)))}
+					onNext={() => newRoundFrom((avoid) => nextSpyRound(state, pool, avoid, secureRandom, topicsOf(settings.deckIds)))}
 					onSetup={() => setState({ ...initialSpyState(settings.players, settings.deckIds), settings: { ...settings } })}
 				/>
 			)}

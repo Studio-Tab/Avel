@@ -854,3 +854,13 @@ button.chip:hover:not(.active) {
 		flex: 1 1 0;
 	}
 }
+
+/* an iPhone zooms the page into a field with smaller text and stays zoomed */
+@media (max-width: 1023px) {
+	input:not([type='checkbox'], [type='radio']),
+	select,
+	textarea,
+	.table-list td > select {
+		font-size: 16px;
+	}
+}

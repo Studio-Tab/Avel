@@ -9,6 +9,8 @@ Thumbs.db
 # uploaded product images (user content, not source)
 /uploads/products/*
 !/uploads/products/.gitkeep
+# small copies of them, made by the server when needed
+/uploads/thumbs/
 dist/
 
 import-simple-cafe.mjs

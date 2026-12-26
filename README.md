@@ -434,20 +434,32 @@ its own without editing anything:
 
 | Address | What it is |
 |---|---|
-| `/robots.txt` | the public pages may be indexed; `/admin`, `/api/` and a guest's own pages (payment, invoice, profile, track) may not |
-| `/sitemap.xml` | the public pages: home, menu, reviews, booking, and the games page while it is switched on |
+| `/robots.txt` | everything but `/admin` and `/api/` may be read; the payment and invoice pages say «noindex» themselves |
+| `/llms.txt` | the café in plain text for AI assistants: address, hours, pages, the menu with prices (`/llm.txt` leads there) |
+| `/sitemap.xml` | the public pages, with the menu's photos and its last change; the games page while it is switched on |
 | `/site.webmanifest` | name, colours and icons for «add to home screen» (right-to-left, Persian) |
 | `/icons/icon-192.png`, `/icons/icon-512.png`, `/icons/icon-maskable-512.png`, `/apple-touch-icon.png`, `/favicon.ico` | drawn from the logo files when first asked for |
 | `/og-image.png` | the picture of a shared link (Telegram, WhatsApp): the logo on the café's brown, 1200×630 |
 
 Every page's `<head>` also gets, when it is served: its own description, the canonical address, the link-preview tags
-(Open Graph), «noindex» on a guest's own pages, and on the home page the café as schema.org data (`CafeOrCoffeeShop`:
+(Open Graph), its place on the site (`BreadcrumbList`), «noindex» on the payment and invoice pages, the whole menu with prices
+on the menu page (`Menu`), and on the home page the café as schema.org data (`CafeOrCoffeeShop`:
 address, phone, map pin, the panel's opening hours, menu and booking page). An address that is not a page shows the
 404 page (`client/site/not-found`) with status 404; before, it quietly went to the home page, which search engines
-count as a broken page. Set `APP_URL` to the real address (`https://…`) in production: the sitemap and the canonical
+count as a broken page.
+
+**The pages are drawn on the server.** `client/ssr.tsx` turns each public page into HTML with its data (`src/web/page-data.ts`),
+so a visitor sees it before any script arrives and a search engine reads its text; the browser then takes the same HTML over.
+A page component must therefore draw the same thing on both sides at first: read `window`, `localStorage` or the clock in an
+effect, not while drawing. `npm run build` builds this part into `dist/ssr`. If drawing fails, the browser draws the page as before.
+
+Set `APP_URL` to the real address (`https://…`) in production: the sitemap and the canonical
 links use it.
 
 ## Images
+
+The menu's cards use small copies (320 px) that the server makes from the photos when first asked for, in `uploads/thumbs/`;
+that folder needs no backup.
 
 Product images are uploaded from the admin panel and stored on the server in `uploads/products/`
 (served at `/uploads/products/<file>`). The panel accepts jpg, png, webp and gif up to 10 MB; the file is checked by

@@ -195,6 +195,7 @@ export function FeedbackPage() {
 						</div>
 					</div>
 				</header>
+				<h1 className="sr-only">{`نظرات مهمان‌های ${BRAND.cafeFa}`}</h1>
 				<main className="feedback-page">
 					<section className="chat-section">
 						<ChatPlayer />

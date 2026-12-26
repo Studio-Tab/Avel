@@ -1,4 +1,4 @@
-import { pickOne, type Rng } from '../kit/random.js';
+import { pickOne, secureRandom, type Rng } from '../kit/random.js';
 
 // «چکرز» (English draughts) on the 32 dark squares of an 8×8 board. Cell index = row × 8 + column, row 0 at the
 // top. Player 0 starts at the bottom and moves up; player 1 starts at the top and moves down.
@@ -192,7 +192,7 @@ function search(board: readonly Cell[], side: Side, depth: number, alpha: number
 }
 
 /** The bot's move for `side` (null when it has none). */
-export function botMove(board: readonly Cell[], side: Side, level: Level, rng: Rng = Math.random): Move | null {
+export function botMove(board: readonly Cell[], side: Side, level: Level, rng: Rng = secureRandom): Move | null {
 	const moves = legalMoves(board, side);
 	if (!moves.length) return null;
 	if (moves.length === 1) return moves[0];

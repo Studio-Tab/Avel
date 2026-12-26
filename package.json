@@ -6,8 +6,8 @@
 	"type": "module",
 	"scripts": {
 		"dev": "tsx watch --clear-screen=false src/server.ts",
-		"build": "prisma generate && tsc -p tsconfig.build.json && vite build",
-		"build:client": "vite build",
+		"build": "prisma generate && tsc -p tsconfig.build.json && npm run build:client",
+		"build:client": "vite build && vite build --ssr ssr.tsx",
 		"start": "node dist/server/server.js",
 		"typecheck": "tsc -p tsconfig.json && tsc -p client/tsconfig.json",
 		"test": "node --import tsx --test \"test/**/*.test.ts\"",

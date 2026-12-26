@@ -346,7 +346,7 @@ export function BookingPage() {
 					<a href="/reserve/track">پیگیری رزرو</a>
 				</Topbar>
 				<section className="page-head">
-					<h2>میزت رو برای یک تجربه خوب انتخاب کن</h2>
+					<h1>میزت رو برای یک تجربه خوب انتخاب کن</h1>
 					<p className="lede">تاریخ، تعداد نفرات و زمان رو مشخص کن. میزهای آزاد روی نقشه روشن می‌شن و جزئیات هر انتخاب همون‌جا نمایش داده می‌شه.</p>
 				</section>
 

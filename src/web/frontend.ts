@@ -1,6 +1,7 @@
 import fs from 'fs/promises';
 import { existsSync } from 'fs';
 import path from 'path';
+import { pathToFileURL } from 'url';
 import type { Server } from 'http';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import type { ViteDevServer } from 'vite';
@@ -8,7 +9,8 @@ import { config } from '../config.js';
 import { PROJECT_ROOT } from '../lib/paths.js';
 import { fillBrandTokens } from '../brand.js';
 import { LEGACY_REDIRECTS, NOT_FOUND_PAGE, findPage, type PageEntry } from './pages.js';
-import { withSeo } from './seo.js';
+import { jsonForScript, withSeo } from './seo.js';
+import { pageData, type ServerPageData } from './page-data.js';
 
 // The React pages, served by this same Express server:
 //   development → Vite in middleware mode (instant reload, sources from client/)
@@ -16,6 +18,9 @@ import { withSeo } from './seo.js';
 
 export const CLIENT_SOURCE_DIR = path.join(PROJECT_ROOT, 'client');
 export const CLIENT_BUILD_DIR = path.join(PROJECT_ROOT, 'dist', 'client');
+
+/** Built by `vite build --ssr` from client/ssr.tsx: the pages as HTML, drawn on the server. */
+const RENDERER_FILE = path.join(PROJECT_ROOT, 'dist', 'ssr', 'ssr.js');
 
 let vite: ViteDevServer | null = null;
 const htmlCache = new Map<string, string>();
@@ -39,6 +44,41 @@ async function pageHtml(page: PageEntry): Promise<string> {
 	return html;
 }
 
+type Renderer = { render: (pagePath: string, data: ServerPageData) => string };
+let renderer: Promise<Renderer | null> | null = null;
+
+function loadRenderer(): Promise<Renderer | null> {
+	// development: read again on every request, so an edited page is drawn as it is now
+	if (vite) return vite.ssrLoadModule('/ssr.tsx') as Promise<unknown> as Promise<Renderer>;
+	// without a build (the API tests) the pages are only drawn in the browser
+	renderer ??= existsSync(RENDERER_FILE) ? (import(pathToFileURL(RENDERER_FILE).href) as Promise<Renderer>) : Promise.resolve(null);
+	return renderer;
+}
+
+/**
+ * A page complete in its HTML: drawn with its data, which travels along so the browser continues from the same point
+ * (client/shared/page-data.ts). If anything here fails, the visitor still gets the page: the browser draws it.
+ */
+async function drawnPage(page: PageEntry): Promise<string> {
+	const shell = await pageHtml(page);
+	let data: ServerPageData = { path: page.path };
+	let content = '';
+	try {
+		const { render } = (await loadRenderer()) ?? {};
+		if (render) {
+			data = await pageData(page.path);
+			content = render(page.path, data);
+		}
+	} catch (error) {
+		console.error(`صفحه‌ی ${page.path} روی سرور ساخته نشد؛ مرورگر آن را می‌سازد:`, error);
+		data = { path: page.path };
+	}
+	const html = await withSeo(shell, page.path, data.menu);
+	if (!content) return html;
+	const state = `<script type="application/json" id="page-data">${jsonForScript(data)}</script>`;
+	return html.replace(/(<div id="root"[^>]*>)\s*(<\/div>)/, (_all, open: string, close: string) => `${open}${content}${close}\n\t\t${state}`);
+}
+
 /** Old addresses (…/payment.html, /src/pages/menu/menu.html, …) → the new clean URLs, query kept. */
 export function legacyRedirects(req: Request, res: Response, next: NextFunction): void {
 	if ((req.method !== 'GET' && req.method !== 'HEAD') || !Object.hasOwn(LEGACY_REDIRECTS, req.path)) return next();
@@ -50,9 +90,10 @@ export async function servePage(req: Request, res: Response, next: NextFunction)
 	if (req.method !== 'GET' && req.method !== 'HEAD') return next();
 	const page = findPage(req.path);
 	if (!page) return next();
+	// nobody signed in: straight to the login page (before: the whole panel was downloaded to find that out)
+	if (page.path === '/admin' && !req.cookies?.adminToken) return res.redirect(302, '/admin/login');
 	try {
-		// the description, canonical address, link preview and (home page) the café's details: src/web/seo.ts
-		const html = await withSeo(await pageHtml(page), page.path);
+		const html = await drawnPage(page);
 		// HTML is never cached, so a deploy is visible immediately; the hashed assets it points to are
 		res.setHeader('Cache-Control', 'no-cache');
 		res.type('html').send(html);
@@ -64,7 +105,7 @@ export async function servePage(req: Request, res: Response, next: NextFunction)
 /** An address that is not a page: the 404 page, with status 404 (search engines drop the address). */
 export async function serveNotFound(_req: Request, res: Response, next: NextFunction): Promise<void> {
 	try {
-		const html = await withSeo(await pageHtml(NOT_FOUND_PAGE), NOT_FOUND_PAGE.path);
+		const html = await drawnPage(NOT_FOUND_PAGE);
 		res.setHeader('Cache-Control', 'no-cache');
 		res.status(404).type('html').send(html);
 	} catch (error) {

@@ -2,10 +2,20 @@
 
 export type Rng = () => number;
 
-export const randomInt = (max: number, rng: Rng = Math.random) => Math.floor(rng() * max);
+/**
+ * The games' random source: the browser's cryptographic generator (uniform, unpredictable), with
+ * Math.random only where it is missing. A number in [0, 1), like Math.random.
+ */
+export const secureRandom: Rng = () => {
+	const c = globalThis.crypto;
+	if (c?.getRandomValues) return c.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
+	return Math.random();
+};
+
+export const randomInt = (max: number, rng: Rng = secureRandom) => Math.floor(rng() * max);
 
 /** A shuffled copy (Fisher–Yates). */
-export function shuffle<T>(items: readonly T[], rng: Rng = Math.random): T[] {
+export function shuffle<T>(items: readonly T[], rng: Rng = secureRandom): T[] {
 	const copy = [...items];
 	for (let i = copy.length - 1; i > 0; i--) {
 		const j = randomInt(i + 1, rng);
@@ -14,4 +24,4 @@ export function shuffle<T>(items: readonly T[], rng: Rng = Math.random): T[] {
 	return copy;
 }
 
-export const pickOne = <T>(items: readonly T[], rng: Rng = Math.random): T => items[randomInt(items.length, rng)];
+export const pickOne = <T>(items: readonly T[], rng: Rng = secureRandom): T => items[randomInt(items.length, rng)];

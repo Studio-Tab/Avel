@@ -3,6 +3,8 @@ import http from 'http';
 import { app } from './app.js';
 import { config } from './config.js';
 import { prisma } from './lib/prisma.js';
+import { BRAND } from './brand.js';
+import { closeLiveLines } from './routes/admin.routes.js';
 import { expireOldHolds } from './services/availability.service.js';
 import { sendDueReminders } from './services/reservation.service.js';
 import { cleanupStaleTempUploads } from './lib/uploads.js';
@@ -38,7 +40,7 @@ const liveReload = runningFromSource && !config.isProd;
 if (liveReload) await startViteDevServer(server);
 
 server.listen(config.port, () => {
-	console.log(`Roof running on ${config.appUrl}${liveReload ? ' (development, live reload)' : ''}`);
+	console.log(`${BRAND.nameEn} running on ${config.appUrl}${liveReload ? ' (development, live reload)' : ''}`);
 	console.log(`  site:    ${config.appUrl}/`);
 	console.log(`  reserve: ${config.appUrl}/reserve`);
 	console.log(`  admin:   ${config.appUrl}/admin`);
@@ -60,6 +62,10 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
 		await prisma.$disconnect().catch((error) => console.error('قطع اتصال دیتابیس ناموفق بود:', error));
 		process.exit(0);
 	});
+	// an open admin panel keeps a live line for the waiter calls: without this, every restart took the full 10 seconds
+	// and ended as a failure. The panel connects again by itself.
+	closeLiveLines();
+	server.closeIdleConnections();
 	// اگه تا ۱۰ ثانیه درخواست‌ها تموم نشدن، به‌زور ببند
 	setTimeout(() => process.exit(1), 10000).unref();
 }

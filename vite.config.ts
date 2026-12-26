@@ -16,16 +16,20 @@ const CLIENT = path.join(ROOT, 'client');
 
 // One build entry per page (see src/web/pages.ts). Shared code (React, API helpers) is split into
 // common chunks automatically; each page still loads only its own stylesheet.
-export default defineConfig({
+export default defineConfig(({ isSsrBuild }) => ({
 	root: CLIENT,
 	// client/public → served at the site root: /fonts/…, /images/…, /maps/…
 	publicDir: path.join(CLIENT, 'public'),
 	plugins: [react(), brandPages],
 	build: {
-		outDir: path.join(ROOT, 'dist', 'client'),
+		// `vite build --ssr ssr.tsx`: the same pages for the server (client/ssr.tsx), without the public files
+		outDir: path.join(ROOT, 'dist', isSsrBuild ? 'ssr' : 'client'),
 		emptyOutDir: true,
-		rollupOptions: {
-			input: Object.fromEntries([...PAGES, NOT_FOUND_PAGE].map((page) => [page.html.replace(/\/index\.html$/, '').replace(/\//g, '-'), path.join(CLIENT, page.html)])),
-		},
+		copyPublicDir: !isSsrBuild,
+		rollupOptions: isSsrBuild
+			? {}
+			: {
+					input: Object.fromEntries([...PAGES, NOT_FOUND_PAGE].map((page) => [page.html.replace(/\/index\.html$/, '').replace(/\//g, '-'), path.join(CLIENT, page.html)])),
+				},
 	},
-});
+}));

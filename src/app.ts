@@ -15,7 +15,7 @@ import { menuRouter } from './routes/menu.routes.js';
 import { recommenderRouter } from './routes/recommender.routes.js';
 import { gamesRouter } from './routes/games.routes.js';
 import { trackSiteVisit } from './middleware/site-visit.js';
-import { PRODUCTS_DIR, PRODUCTS_URL } from './lib/uploads.js';
+import { PRODUCTS_DIR, PRODUCTS_URL, THUMBS_URL, thumbnail } from './lib/uploads.js';
 import { clientFiles, legacyRedirects, serveNotFound, servePage } from './web/frontend.js';
 import { seoRouter } from './web/seo.js';
 import { tableCallRouter } from './routes/table-call.routes.js';
@@ -96,6 +96,17 @@ app.use(trackSiteVisit);
 // Every product photo gets a new, unique file name (a changed photo is a new file), so a name's content never changes:
 // browsers may keep it for a year without asking again.
 app.use(PRODUCTS_URL, express.static(PRODUCTS_DIR, { maxAge: config.isProd ? '365d' : 0, immutable: config.isProd, index: false }));
+// the small copies of the photos for the menu's cards (same names, so the same one-year cache)
+app.get(`${THUMBS_URL}:name`, async (req, res, next) => {
+	try {
+		const file = await thumbnail(req.params.name);
+		if (!file) return res.status(404).end();
+		// always WebP inside, whatever the photo's old name ends with
+		res.type('image/webp').sendFile(file, { maxAge: config.isProd ? '365d' : 0, immutable: config.isProd });
+	} catch (error) {
+		next(error);
+	}
+});
 app.use('/admin', (_req, res, next) => {
 	res.setHeader('X-Robots-Tag', 'noindex, nofollow');
 	next();

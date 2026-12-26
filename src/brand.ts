@@ -7,6 +7,7 @@
 
 const nameFa = 'آوِل';
 const nameEn = 'Avel';
+const plainFa = nameFa.replace(/[\u064B-\u0652]/g, '');
 
 export const BRAND = {
 	/** The name in Persian text: «آوِل». */
@@ -15,6 +16,8 @@ export const BRAND = {
 	nameEn,
 	/** «کافه آوِل» */
 	cafeFa: `کافه ${nameFa}`,
+	/** Other spellings people search for; the name without its vowel mark is what a keyboard types («آول»). */
+	searchNames: [plainFa, `کافه ${plainFa}`, nameEn, `${nameEn} Cafe`],
 	/** The About page: address lines, phone, the pin on its map, and the Instagram page ('' = no icon). */
 	contact: {
 		addressLines: ['تبریز، ولیعصر', 'تقاطع خیابان شهریار و رازی', 'طبقه فوقانی موبایل اصلانی'],

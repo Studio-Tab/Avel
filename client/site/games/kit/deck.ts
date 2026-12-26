@@ -1,6 +1,6 @@
 import { safeStorage } from '../../../shared/storage.js';
 import type { Card, Deck, GameKey } from '../data.js';
-import { shuffle, type Rng } from './random.js';
+import { secureRandom, shuffle, type Rng } from './random.js';
 
 // Drawing cards: from the decks the players chose, never twice in one game, and preferring the cards this
 // phone has not seen lately (so the next game at the same table does not start with the same words).
@@ -24,7 +24,7 @@ export function cardPool(decks: readonly Deck[], game: GameKey, deckIds: readonl
  * `count` different cards, in random order: first the ones outside `avoid`, then (only when there are not
  * enough) the avoided ones too.
  */
-export function pickCards(pool: readonly Card[], count: number, avoid: ReadonlySet<number>, rng: Rng = Math.random): Card[] {
+export function pickCards(pool: readonly Card[], count: number, avoid: ReadonlySet<number>, rng: Rng = secureRandom): Card[] {
 	const fresh = shuffle(
 		pool.filter((card) => !avoid.has(card.id)),
 		rng,
@@ -42,7 +42,7 @@ export function pickCards(pool: readonly Card[], count: number, avoid: ReadonlyS
  * card comes a second time only once every card of the pool was drawn. (Before, as soon as the cards left were
  * all "seen lately", a card already played in this very game could come back while others were never shown.)
  */
-export function drawCard(pool: readonly Card[], used: readonly number[], seen: readonly number[], rng: Rng = Math.random): Card | null {
+export function drawCard(pool: readonly Card[], used: readonly number[], seen: readonly number[], rng: Rng = secureRandom): Card | null {
 	const usedSet = new Set(used);
 	const unused = pool.filter((card) => !usedSet.has(card.id));
 	return pickCards(unused.length ? unused : pool, 1, new Set(seen), rng)[0] ?? null;

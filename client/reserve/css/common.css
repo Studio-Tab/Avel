@@ -66,7 +66,7 @@
 	display: none;
 }
 
-.page-head h2 {
+.page-head :is(h1, h2) {
 	font-family: var(--font-serif);
 	font-weight: 700;
 	font-size: var(--fs-page-title);
@@ -631,7 +631,7 @@ div.clock-range div.field {
 }
 
 @media (max-width: 767px) {
-	.page-head h2 {
+	.page-head :is(h1, h2) {
 		font-size: 26px;
 	}
 }

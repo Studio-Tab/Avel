@@ -1,4 +1,4 @@
-import { pickOne, shuffle, type Rng } from '../kit/random.js';
+import { pickOne, secureRandom, shuffle, type Rng } from '../kit/random.js';
 
 // «نقطه‌بازی» (dots and boxes): an n×n grid of boxes. Players draw one line at a time between two neighbouring
 // dots; whoever draws the fourth side of a box owns it and must draw again. When every line is drawn, the
@@ -114,7 +114,7 @@ function givenAway(board: DotsBoard, line: Line): number {
 	}
 }
 
-export function botLine(board: DotsBoard, level: Level, rng: Rng = Math.random): Line {
+export function botLine(board: DotsBoard, level: Level, rng: Rng = secureRandom): Line {
 	const free = freeLines(board);
 	const take = closing(board);
 	if (level === 'easy') {

@@ -1,4 +1,4 @@
-import type { Rng } from '../kit/random.js';
+import { secureRandom, type Rng } from '../kit/random.js';
 
 // «تخته نرد» for two on one phone (or one against the bot), the way it is played in Iran: no doubling cube,
 // a game is worth 1 point and a «مارس» (the loser has not borne off a single checker) 2; a match goes to a
@@ -167,14 +167,14 @@ export function diceLeft(dice: readonly number[], made: readonly BgMove[]): numb
 /** The winner's points: 2 for a «مارس» (the loser has borne off nothing), otherwise 1. */
 export const gamePoints = (board: BgBoard, winner: Player) => (board.off[opponent(winner)] === 0 ? 2 : 1);
 
-export const rollDie = (rng: Rng = Math.random) => 1 + Math.floor(rng() * 6);
+export const rollDie = (rng: Rng = secureRandom) => 1 + Math.floor(rng() * 6);
 
 /**
  * The opening: each player throws one die until they differ; the higher starts, and then throws their own two
  * dice (the Iranian way; `dice` is only the opening pair, shown to the players). Later games of a match are
  * started by the previous game's winner, without an opening.
  */
-export function openingRoll(rng: Rng = Math.random): { rolls: [number, number][]; starter: Player; dice: [number, number] } {
+export function openingRoll(rng: Rng = secureRandom): { rolls: [number, number][]; starter: Player; dice: [number, number] } {
 	const rolls: [number, number][] = [];
 	for (;;) {
 		const pair: [number, number] = [rollDie(rng), rollDie(rng)];
@@ -246,7 +246,7 @@ export function bgEvaluate(board: BgBoard, p: Player): number {
 }
 
 /** The bot's whole play for the roll (empty when it cannot move). */
-export function botPlay(board: BgBoard, p: Player, dice: readonly number[], level: Level, rng: Rng = Math.random): BgMove[] {
+export function botPlay(board: BgBoard, p: Player, dice: readonly number[], level: Level, rng: Rng = secureRandom): BgMove[] {
 	const options = plays(board, p, dice);
 	const seen = new Set<string>();
 	let best: BgMove[] = [];

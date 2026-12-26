@@ -1,4 +1,4 @@
-import type { Rng } from '../kit/random.js';
+import { secureRandom, type Rng } from '../kit/random.js';
 
 // «شطرنج» on one phone: the full rules (castling, en passant, promotion, check, mate, stalemate and the draws:
 // fifty moves, threefold repetition, too little material), the moves written in standard notation, and a
@@ -510,7 +510,7 @@ const LEVELS: Record<Level, { depth: number; noise: number }> = {
 };
 
 /** The bot's move (null when there is none: the game is over). */
-export function botMove(pos: Position, level: Level, rng: Rng = Math.random): Move | null {
+export function botMove(pos: Position, level: Level, rng: Rng = secureRandom): Move | null {
 	const { depth, noise } = LEVELS[level];
 	const children = ordered(pos, legalChildren(pos));
 	if (!children.length) return null;

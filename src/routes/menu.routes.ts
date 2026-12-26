@@ -1,8 +1,8 @@
 import { config } from '../config.js';
 import express from 'express';
 import rateLimit from 'express-rate-limit';
-import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
+import { publicCategories, publicMenuTypes, publicProducts, publicReviews } from '../services/site-data.service.js';
 
 // Public menu + reviews API (from the café template).
 // Responses keep the original shapes (plain arrays) so the menu pages work unchanged.
@@ -41,27 +41,15 @@ function parsePagination(query: Record<string, unknown>): Pagination | null {
 // Tabs of the menu page, in the order set in the admin panel. Hidden (inactive) types are left out.
 menuRouter.get('/menu-types', async (_req, res, next) => {
 	try {
-		const menuTypes = await prisma.menuType.findMany({
-			where: { isActive: true },
-			select: { id: true, name: true },
-			orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
-		});
-		res.json(menuTypes);
+		res.json(await publicMenuTypes());
 	} catch (error) {
 		next(error);
 	}
 });
 
-const VISIBLE_CATEGORY = { menuType: { isActive: true } } satisfies Prisma.CategoryWhereInput;
-
 menuRouter.get('/categories', async (_req, res, next) => {
 	try {
-		const categories = await prisma.category.findMany({
-			where: VISIBLE_CATEGORY,
-			select: { id: true, name: true, menuTypeId: true },
-			orderBy: { id: 'asc' },
-		});
-		res.json(categories);
+		res.json(await publicCategories());
 	} catch (error) {
 		next(error);
 	}
@@ -69,59 +57,23 @@ menuRouter.get('/categories', async (_req, res, next) => {
 
 menuRouter.get('/products', async (req, res, next) => {
 	try {
-		const where: Prisma.ProductWhereInput = { category: VISIBLE_CATEGORY };
+		let categoryId: number | undefined;
 		if (req.query.categoryId !== undefined) {
-			const categoryId = Number(req.query.categoryId);
+			categoryId = Number(req.query.categoryId);
 			if (!Number.isInteger(categoryId) || categoryId < 1) return res.status(400).json({ message: 'categoryId نامعتبر است' });
-			where.categoryId = categoryId;
 		}
-		const products = await prisma.product.findMany({
-			where,
-			select: {
-				id: true,
-				name: true,
-				price: true,
-				description: true,
-				image: true,
-				categoryId: true,
-				// ناموجود هم در منو دیده می‌شود (با برچسب «ناموجود»)، ولی سفارش داده نمی‌شود
-				isAvailable: true,
-				// فقط افزودنی‌های فعال، به ترتیبی که در پنل برای همین محصول چیده شده
-				addOns: {
-					where: { addOn: { isActive: true } },
-					orderBy: { sortOrder: 'asc' },
-					select: { addOn: { select: { id: true, name: true, price: true } } },
-				},
-			},
-			orderBy: { id: 'asc' },
-		});
-		res.json(products.map(({ addOns, ...product }) => ({ ...product, addOns: addOns.map((link) => link.addOn) })));
+		res.json(await publicProducts(categoryId));
 	} catch (error) {
 		next(error);
 	}
 });
 
-const PUBLIC_REVIEW_FIELDS = { id: true, name: true, text: true, reply: true, createdAt: true } satisfies Prisma.ReviewSelect;
-
 menuRouter.get('/reviews', async (req, res, next) => {
 	try {
 		const pagination = parsePagination(req.query);
 		if (pagination && 'error' in pagination) return res.status(400).json({ message: pagination.error });
-		const where = { visible: true };
-		if (!pagination) {
-			const reviews = await prisma.review.findMany({ where, select: PUBLIC_REVIEW_FIELDS, orderBy: { createdAt: 'desc' } });
-			return res.json(reviews);
-		}
-		const [reviews, total] = await prisma.$transaction([
-			prisma.review.findMany({
-				where,
-				select: PUBLIC_REVIEW_FIELDS,
-				orderBy: { createdAt: 'desc' },
-				skip: pagination.skip,
-				take: pagination.take,
-			}),
-			prisma.review.count({ where }),
-		]);
+		if (!pagination) return res.json(await publicReviews());
+		const [reviews, total] = await prisma.$transaction([publicReviews({ skip: pagination.skip, take: pagination.take }), prisma.review.count({ where: { visible: true } })]);
 		res.json({ data: reviews, page: pagination.page, limit: pagination.limit, total });
 	} catch (error) {
 		next(error);

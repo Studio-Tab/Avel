@@ -1,0 +1,7 @@
+[Unit]
+Description=Backup of the Avel database and photos
+
+[Service]
+Type=oneshot
+User=avel
+ExecStart=/usr/bin/env bash /srv/avel/repo/deploy/backup.sh

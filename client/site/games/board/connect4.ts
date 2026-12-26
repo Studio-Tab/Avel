@@ -1,4 +1,4 @@
-import { pickOne, type Rng } from '../kit/random.js';
+import { pickOne, secureRandom, type Rng } from '../kit/random.js';
 
 // «چهار در یک ردیف» (connect four): 7 columns, 6 rows; a disc falls to the lowest free cell of its column,
 // four in a row (across, down or diagonal) wins. Cell index = row × COLS + column, row 0 at the top.
@@ -170,7 +170,7 @@ export function winningColumn(board: C4Board, player: Disc): number | null {
 	return null;
 }
 
-export function botColumn(board: C4Board, player: Disc, level: Level, rng: Rng = Math.random): number {
+export function botColumn(board: C4Board, player: Disc, level: Level, rng: Rng = secureRandom): number {
 	const open = openColumns(board);
 	if (level === 'easy') {
 		const win = winningColumn(board, player);

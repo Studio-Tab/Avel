@@ -129,7 +129,7 @@ export function ChatPlayer() {
 	return (
 		<div className={`chat-container${empty ? ' chat-container--empty' : ''}`}>
 			<div className="chat-header">
-				<div className="chat-avatar">R</div>
+				<div className="chat-avatar">{BRAND.nameEn.charAt(0)}</div>
 				<div className="chat-meta">
 					<h2 className="chat-name">{BRAND.nameFa}</h2>
 					<span className="chat-status">

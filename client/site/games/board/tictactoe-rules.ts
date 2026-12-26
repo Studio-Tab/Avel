@@ -1,4 +1,4 @@
-import { pickOne, type Rng } from '../kit/random.js';
+import { pickOne, secureRandom, type Rng } from '../kit/random.js';
 
 // «دوز» (tic-tac-toe): a 3×3 board, the first to get three in a row wins. Player 0 plays ✕, player 1 plays ◯.
 // The hard bot plays perfectly (minimax: it never loses); the easy one makes a random move half the time.
@@ -68,7 +68,7 @@ export function moveValues(board: TttBoard, player: Mark): { cell: number; value
 
 export type Level = 'easy' | 'hard';
 
-export function botMove(board: TttBoard, player: Mark, level: Level, rng: Rng = Math.random): number {
+export function botMove(board: TttBoard, player: Mark, level: Level, rng: Rng = secureRandom): number {
 	const cells = emptyCells(board);
 	if (level === 'easy' && rng() < 0.5) return pickOne(cells, rng);
 	const values = moveValues(board, player);

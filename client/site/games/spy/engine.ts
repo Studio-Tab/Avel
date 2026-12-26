@@ -1,7 +1,7 @@
 import type { Card } from '../data.js';
 import { startClock, type Clock } from '../kit/clock.js';
 import { pickCards } from '../kit/deck.js';
-import { randomInt, shuffle, type Rng } from '../kit/random.js';
+import { randomInt, secureRandom, shuffle, type Rng } from '../kit/random.js';
 
 // «جاسوس»: everyone sees the same word (a place, an animal, a food…: the café's decks are topics) except the spy
 // (or two spies), who only sees the topic. They take turns asking each other questions; the citizens try to find
@@ -110,7 +110,7 @@ export function newRound(
 	settings: SpySettings,
 	pool: readonly Card[],
 	avoid: ReadonlySet<number>,
-	rng: Rng = Math.random,
+	rng: Rng = secureRandom,
 	topics: readonly SpyTopic[] = [],
 ): SpyRound {
 	if (pool.length < 2) throw new Error('not enough places');
@@ -143,7 +143,7 @@ export function startSpyGame(
 	settings: SpySettings,
 	pool: readonly Card[],
 	avoid: ReadonlySet<number>,
-	rng: Rng = Math.random,
+	rng: Rng = secureRandom,
 	topics: readonly SpyTopic[] = [],
 ): SpyState {
 	return {
@@ -161,7 +161,7 @@ export function nextSpyRound(
 	state: SpyState,
 	pool: readonly Card[],
 	avoid: ReadonlySet<number>,
-	rng: Rng = Math.random,
+	rng: Rng = secureRandom,
 	topics: readonly SpyTopic[] = [],
 ): SpyState {
 	return {

@@ -8,6 +8,9 @@ import { UPLOADS_DIR } from './paths.js';
 // overwrites them and they are never committed. Served at /uploads/products/.
 export const PRODUCTS_DIR = path.join(UPLOADS_DIR, 'products');
 export const PRODUCTS_URL = '/uploads/products/';
+/** Small copies for the menu's cards, made from the photo the first time one is asked for. May be deleted at any time. */
+export const THUMBS_DIR = path.join(UPLOADS_DIR, 'thumbs');
+export const THUMBS_URL = '/uploads/thumbs/';
 export const PLACEHOLDER_IMAGE = 'placeholder.png';
 
 /** Largest file the admin form accepts. Only the converted WebP is kept, so a phone photo of several MB is fine. */
@@ -18,6 +21,8 @@ export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
  */
 export const IMAGE_MAX_SIDE = 1200;
 const WEBP_QUALITY = 80;
+/** Side of a card's photo: drawn at about 100–200 px, so 320 stays sharp on a phone's dense screen. */
+const THUMB_SIDE = 320;
 /**
  * A picture with more pixels is refused before it is decoded. A 48-megapixel phone photo fits; a small file that
  * unpacks into a huge picture (a "decompression bomb") would otherwise take the server's memory.
@@ -46,7 +51,7 @@ export function newImageName({ temp }: { temp: boolean }): string {
 
 export async function removeImage(name: string | null | undefined): Promise<void> {
 	if (!name || name === PLACEHOLDER_IMAGE || !SAFE_NAME.test(name)) return;
-	await fs.unlink(path.join(PRODUCTS_DIR, name)).catch(() => {});
+	await Promise.all([PRODUCTS_DIR, THUMBS_DIR].map((dir) => fs.unlink(path.join(dir, name)).catch(() => {})));
 }
 
 /**
@@ -172,4 +177,31 @@ export async function writeProductImage(webp: Buffer, { temp }: { temp: boolean 
 /** An upload from the admin form: converted to WebP and saved as temp-….webp until a product uses it. */
 export async function saveUploadedImage(input: Buffer): Promise<string> {
 	return writeProductImage(await toWebp(input), { temp: true });
+}
+
+const thumbsInWork = new Map<string, Promise<string | null>>();
+
+/** The path of a product photo's small copy (made now if there is none yet), or null when there is no such photo. */
+export function thumbnail(name: string): Promise<string | null> {
+	if (!SAFE_NAME.test(name)) return Promise.resolve(null);
+	const file = path.join(THUMBS_DIR, name);
+	// a menu opened by several people at once makes each copy only once
+	let work = thumbsInWork.get(name);
+	if (!work) {
+		work = makeThumbnail(name, file).finally(() => thumbsInWork.delete(name));
+		thumbsInWork.set(name, work);
+	}
+	return work;
+}
+
+async function makeThumbnail(name: string, file: string): Promise<string | null> {
+	if (await fs.access(file).then(() => true, () => false)) return file;
+	const photo = await fs.readFile(path.join(PRODUCTS_DIR, name)).catch(() => null);
+	if (!photo) return null;
+	const small = await sharp(photo, { limitInputPixels: MAX_INPUT_PIXELS }).rotate().resize(THUMB_SIDE, THUMB_SIDE, { fit: 'cover', withoutEnlargement: true }).webp({ quality: 72 }).toBuffer();
+	await fs.mkdir(THUMBS_DIR, { recursive: true });
+	// written beside it first: nobody is ever served half a picture
+	await fs.writeFile(`${file}.part`, small);
+	await fs.rename(`${file}.part`, file);
+	return file;
 }
