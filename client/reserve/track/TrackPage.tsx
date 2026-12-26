@@ -10,16 +10,17 @@ import { faDateTime, statusFa, tablesText, toman } from '../common/format';
 import type { CurrentUser, Reservation } from '../common/types';
 
 type Result = { kind: 'empty' } | { kind: 'error'; message: string } | { kind: 'reservation'; reservation: Reservation };
-type Flow = { kind: 'checking' } | { kind: 'guest'; notice?: string; key: number } | { kind: 'user' };
+type Flow = { kind: 'guest'; notice?: string; key: number } | { kind: 'user' };
 
 export function TrackPage() {
-	const [flow, setFlow] = useState<Flow>({ kind: 'checking' });
+	// the guest's form is there from the start (most visitors); a signed-in customer gets the short one a moment later
+	const [flow, setFlow] = useState<Flow>({ kind: 'guest', key: 0 });
 	const [result, setResult] = useState<Result>({ kind: 'empty' });
 
 	useEffect(() => {
 		api<{ user: CurrentUser | null }>('/api/me')
-			.then(({ user }) => setFlow(user ? { kind: 'user' } : { kind: 'guest', key: 0 }))
-			.catch(() => setFlow({ kind: 'guest', key: 0 }));
+			.then(({ user }) => user && setFlow({ kind: 'user' }))
+			.catch(() => undefined);
 	}, []);
 
 	const showReservation = async (idOrCode: string) => {
@@ -36,12 +37,12 @@ export function TrackPage() {
 			</Topbar>
 
 			<section className="page-head">
-				<h2>رزروت رو پیدا کن</h2>
+				<h1>رزروت رو پیدا کن</h1>
 			</section>
 
 			<section className="grid">
 				<aside className="card card-pad">
-					<h3>دسترسی مهمان</h3>
+					<h2>دسترسی مهمان</h2>
 					<div id="otpBox">
 						{flow.kind === 'guest' && (
 							<OtpWidget
@@ -70,7 +71,7 @@ export function TrackPage() {
 					</div>
 				</aside>
 				<section className="card card-pad">
-					<h3>جزئیات رزرو</h3>
+					<h2>جزئیات رزرو</h2>
 					<div id="result" className={result.kind === 'empty' ? 'empty-state' : result.kind === 'error' ? 'notice danger' : ''}>
 						{result.kind === 'empty' && (
 							<>
@@ -121,7 +122,7 @@ function QuickLookup({ onShow, onNotOwner }: { onShow: (code: string) => Promise
 	return (
 		<div className="form-grid">
 			<div className="field">
-				<label>کد پیگیری</label>
+				<label htmlFor="quickCode">کد پیگیری</label>
 				<input id="quickCode" placeholder="RSV-123456789" dir="ltr" value={code} onChange={(event) => setCode(event.target.value)} />
 			</div>
 			<button type="button" className="primary-btn" id="quickShow" disabled={busy} onClick={show}>

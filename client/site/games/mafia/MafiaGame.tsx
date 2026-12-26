@@ -273,7 +273,7 @@ function RoleCard({ players, index }: { players: MafiaPlayer[]; index: number })
 function Deal({ players, index, showing, onShow, onNext }: { players: MafiaPlayer[]; index: number; showing: boolean; onShow: () => void; onNext: () => void }) {
 	return (
 		<div className="gm-center">
-			<div className="gm-dots" aria-label={`نفر ${fa(index + 1)} از ${fa(players.length)}`}>
+			<div className="gm-dots" role="img" aria-label={`نفر ${fa(index + 1)} از ${fa(players.length)}`}>
 				{players.map((_, i) => (
 					<span key={i} className={i < index ? 'done' : i === index ? 'now' : ''} />
 				))}
@@ -525,7 +525,7 @@ function NightStepInner({ state, step, onState }: { state: MafiaState; step: Nig
 		<div className="gm-panel mf-night">
 			<div className="mf-night-head">
 				<p className="gm-eyebrow">شب {fa(state.day)}</p>
-				<div className="gm-dots" aria-label={`مرحله‌ی ${fa(steps.indexOf(step) + 1)} از ${fa(steps.length)}`}>
+				<div className="gm-dots" role="img" aria-label={`مرحله‌ی ${fa(steps.indexOf(step) + 1)} از ${fa(steps.length)}`}>
 					{steps.map((s, i) => (
 						<span key={s} className={i < steps.indexOf(step) ? 'done' : s === step ? 'now' : ''} />
 					))}

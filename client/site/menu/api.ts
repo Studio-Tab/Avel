@@ -35,6 +35,12 @@ export const fetchCategories = () => api<Category[]>('/api/categories', { fallba
 /** Every product of the visible tabs (the menu page filters them by category itself). */
 export const fetchProducts = () => api<Product[]>('/api/products', { fallbackMessage: 'خطا در دریافت محصولات' });
 
+/** The small copy of a product's photo, for the menu's cards (made by the server the first time it is asked for). */
+export function productThumbUrl(image: string | null | undefined): string {
+	const full = productImageUrl(image);
+	return full && full.replace('/uploads/products/', '/uploads/thumbs/');
+}
+
 /** Product images are served from the server's uploads folder; the placeholder means "no image". */
 export function productImageUrl(image: string | null | undefined): string {
 	if (!image || image === 'placeholder.png') return '';

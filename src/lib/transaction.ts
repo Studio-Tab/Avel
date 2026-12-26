@@ -22,3 +22,11 @@ export async function serializable<T>(work: (tx: Tx) => Promise<T>, { attempts =
 		}
 	}
 }
+
+/**
+ * Lets only one transaction at a time do the thing called `name`; the others wait here until it is finished. For
+ * «look, then add» on something that is not a row yet (is there a code already? a call?).
+ */
+export async function lock(tx: Tx, name: string): Promise<void> {
+	await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${name}))`;
+}

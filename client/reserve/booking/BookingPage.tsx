@@ -11,6 +11,7 @@ import { FloorMap } from '../map/FloorMap';
 import type { MapTable } from '../map/types';
 import { card, DetailContent, type Detail } from './DetailContent';
 import { useSheet } from './useSheet';
+import { pageData } from '../../shared/page-data';
 import { BRAND } from '../../shared/brand';
 import { ZONE_FA } from '../../shared/zones';
 
@@ -40,12 +41,18 @@ type Notice = { className: string; text: string } | null;
 // as it did when the panel's HTML was replaced.
 let detailCounter = 0;
 
+const firstOpenDay = ({ dates, closedDates = [] }: PublicConfig): string | null => dates.find((d) => !closedDates.includes(d)) ?? dates[0] ?? null;
+/** One hour when the café allows it, otherwise the nearest allowed length. */
+const startDuration = ({ settings }: PublicConfig): number => fitDuration(60, settings.minDurationMinutes, settings.maxDurationMinutes);
+
 export function BookingPage() {
-	const [config, setConfig] = useState<PublicConfig | null>(null);
+	// the café's days and rules came with the page (client/shared/page-data.ts)
+	const known = pageData().config;
+	const [config, setConfig] = useState<PublicConfig | null>(known ?? null);
 	const [user, setUser] = useState<CurrentUser | null>(null);
-	const [selectedDate, setSelectedDate] = useState<string | null>(null);
+	const [selectedDate, setSelectedDate] = useState<string | null>(known ? firstOpenDay(known) : null);
 	const [mode, setModeState] = useState<'exact' | 'range'>('exact');
-	const [duration, setDuration] = useState(60);
+	const [duration, setDuration] = useState(known ? startDuration(known) : 60);
 	const [guestCount, setGuestCount] = useState('2');
 	const [startTime, setStartTime] = useState('15:00');
 	const [rangeStart, setRangeStart] = useState('15:00');
@@ -97,13 +104,13 @@ export function BookingPage() {
 		let cancelled = false;
 		(async () => {
 			try {
-				const cfg = await api<PublicConfig>('/api/config');
-				if (cancelled) return;
-				setConfig(cfg);
-				// one hour when the café allows it, otherwise the nearest allowed length
-				setDuration(fitDuration(60, cfg.settings.minDurationMinutes, cfg.settings.maxDurationMinutes));
-				const closed = new Set(cfg.closedDates ?? []);
-				setSelectedDate(cfg.dates.find((d) => !closed.has(d)) ?? cfg.dates[0] ?? null);
+				if (!known) {
+					const cfg = await api<PublicConfig>('/api/config');
+					if (cancelled) return;
+					setConfig(cfg);
+					setDuration(startDuration(cfg));
+					setSelectedDate(firstOpenDay(cfg));
+				}
 				const me = await api<{ user: CurrentUser | null }>('/api/me').catch(() => ({ user: null }));
 				if (cancelled) return;
 				setUser(me.user);
@@ -122,7 +129,7 @@ export function BookingPage() {
 		return () => {
 			cancelled = true;
 		};
-	}, []);
+	}, [known]);
 
 	useEffect(() => () => window.clearTimeout(liveTimer.current), []);
 
@@ -352,7 +359,7 @@ export function BookingPage() {
 
 				<section className="grid reservation-layout">
 					<aside className="card card-pad reservation-filter">
-						<h3>جزئیات رزرو</h3>
+						<h2>جزئیات رزرو</h2>
 						<form
 							id="searchForm"
 							className="form-grid"
@@ -383,8 +390,9 @@ export function BookingPage() {
 													conditionsChanged();
 												}}
 											>
-												<strong>{label}</strong>
-												<small>{closed ? 'تعطیل' : value.toLocaleDateString('fa-IR', { month: 'short', day: 'numeric' })}</small>
+												{/* a browser may shorten a month's name differently from the server */}
+												<strong suppressHydrationWarning>{label}</strong>
+												<small suppressHydrationWarning>{closed ? 'تعطیل' : value.toLocaleDateString('fa-IR', { month: 'short', day: 'numeric' })}</small>
 											</button>
 										);
 									})}
@@ -512,7 +520,7 @@ export function BookingPage() {
 					<section className="card map-card">
 						<div className="map-toolbar">
 							<div>
-								<h3>نقشه رزرو</h3>
+								<h2>نقشه رزرو</h2>
 								<p className="map-hint">نقشه رو بکش، زوم کن یا یک سالن رو جدا ببین.</p>
 							</div>
 							<div className="legend" aria-label="راهنمای وضعیت میزها">
@@ -545,7 +553,7 @@ export function BookingPage() {
 						/>
 
 						<div id="comboPanel" className="table-detail combo-panel" hidden={combos.length === 0}>
-							<h4>پیشنهادهای ترکیبی</h4>
+							<h3>پیشنهادهای ترکیبی</h3>
 							<div id="comboList" className="combo-list">
 								{combos.map((combo) => (
 									<div className="combo-item" key={`${resultVersion}-${combo.comboId}`}>
@@ -598,7 +606,7 @@ export function BookingPage() {
 				}}
 			>
 				<div className="modal-content">
-					<h3 id="reserveTitle">تکمیل رزرو</h3>
+					<h2 id="reserveTitle">تکمیل رزرو</h2>
 					<div id="modalSummary" className="notice">
 						{selectedLabel}
 						<br />

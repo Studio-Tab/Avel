@@ -59,7 +59,19 @@ function loadRenderer(): Promise<Renderer | null> {
  * A page complete in its HTML: drawn with its data, which travels along so the browser continues from the same point
  * (client/shared/page-data.ts). If anything here fails, the visitor still gets the page: the browser draws it.
  */
-async function drawnPage(page: PageEntry): Promise<string> {
+function drawnPage(page: PageEntry): Promise<string> {
+	// visitors who ask at the same moment get the same drawing: a rush (or a flood) of one page costs one page
+	let work = pagesInWork.get(page.path);
+	if (!work) {
+		work = drawPage(page).finally(() => pagesInWork.delete(page.path));
+		pagesInWork.set(page.path, work);
+	}
+	return work;
+}
+
+const pagesInWork = new Map<string, Promise<string>>();
+
+async function drawPage(page: PageEntry): Promise<string> {
 	const shell = await pageHtml(page);
 	let data: ServerPageData = { path: page.path };
 	let content = '';

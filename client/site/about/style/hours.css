@@ -43,7 +43,7 @@ font-family: "Baloo Bhaijaan 2", sans-serif;
 	font-size: 0.64rem;
 	font-weight: 600;
 	color: var(--burnt-oak);
-	opacity: 0.4;
+	opacity: 0.8;
 	letter-spacing: 0.1em;
 	text-transform: uppercase;
 }
@@ -64,7 +64,7 @@ display: inline-flex;
 	font-size: 0.78rem;
 	font-weight: 600;
 	color: var(--burnt-oak);
-	opacity: 0.5;
+	opacity: 0.8;
 	transition: opacity 0.2s ease;
 }
 
@@ -118,7 +118,7 @@ font-family: "Baloo Bhaijaan 2", sans-serif;
 	font-size: 0.64rem;
 	font-weight: 600;
 	color: var(--burnt-oak);
-	opacity: 0.4;
+	opacity: 0.8;
 	letter-spacing: 0.1em;
 	text-transform: uppercase;
 }
@@ -139,7 +139,7 @@ display: inline-flex;
 	font-size: 0.78rem;
 	font-weight: 600;
 	color: var(--burnt-oak);
-	opacity: 0.5;
+	opacity: 0.8;
 	transition: opacity 0.2s ease, transform 0.2s ease;
 }
 
@@ -195,7 +195,7 @@ font-family: "Baloo Bhaijaan 2", sans-serif;
 	font-size: 0.66rem;
 	font-weight: 600;
 	color: var(--burnt-oak);
-	opacity: 0.4;
+	opacity: 0.8;
 	letter-spacing: 0.1em;
 	text-transform: uppercase;
 }
@@ -216,7 +216,7 @@ display: inline-flex;
 	font-size: 0.8rem;
 	font-weight: 600;
 	color: var(--burnt-oak);
-	opacity: 0.5;
+	opacity: 0.8;
 	transition: opacity 0.2s ease, transform 0.2s ease;
 }
 

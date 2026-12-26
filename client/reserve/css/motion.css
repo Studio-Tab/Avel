@@ -33,9 +33,9 @@
 		animation: roof-pick 0.32s var(--ease-pop);
 	}
 
-	/* page heading eases in */
+	/* page heading eases in (moves only: it is on the page from the first moment, not faded in) */
 	.page-head > * {
-		animation: roof-fade-up 0.55s var(--ease-out) both;
+		animation: reserve-settle 0.55s var(--ease-out) both;
 	}
 
 	.page-head > *:nth-child(2) {
@@ -78,5 +78,11 @@
 	/* warning when the table hold is about to run out */
 	.hold-ring.warn {
 		animation: roof-breathe 1.2s ease-in-out infinite;
+	}
+}
+
+@keyframes reserve-settle {
+	from {
+		translate: 0 8px;
 	}
 }

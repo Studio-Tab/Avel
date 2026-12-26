@@ -19,7 +19,7 @@ export function DetailContent({ detail, onReserve, onSuggestion }: { detail: Det
 	if (detail.kind === 'suggestions') {
 		return (
 			<>
-				<h4>ساعت‌های نزدیک آزاد</h4>
+				<h3>ساعت‌های نزدیک آزاد</h3>
 				<p>یکی رو انتخاب کن تا همون لحظه بررسی بشه.</p>
 				<div className="chip-row" id="suggestionRow">
 					{detail.items.map((item) => (
@@ -33,7 +33,7 @@ export function DetailContent({ detail, onReserve, onSuggestion }: { detail: Det
 	}
 	return (
 		<>
-			<h4>{detail.title}</h4>
+			<h3>{detail.title}</h3>
 			{detail.lines.map((line, i) => (
 				<p key={i}>{line}</p>
 			))}

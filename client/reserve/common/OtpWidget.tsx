@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { api, errorText } from '../../shared/api';
 import { faNumber } from '../../shared/format';
 import { safeStorage } from '../../shared/storage';
@@ -31,6 +31,7 @@ type Notice = { message: string; type: string } | null;
 
 /** Phone number → SMS code → verify. "Resend" waits 60 s, and the wait survives a page refresh. */
 export function OtpWidget({ purpose, extraFields = [], submitLabel = 'تایید', onVerified, initialNotice = null }: Props) {
+	const id = useId();
 	const [extras, setExtras] = useState<Record<string, string>>({});
 	const [phone, setPhone] = useState('');
 	const [code, setCode] = useState('');
@@ -118,11 +119,12 @@ export function OtpWidget({ purpose, extraFields = [], submitLabel = 'تایید
 		<div className="form-grid otp-widget">
 			{extraFields.map((field) => (
 				<div className="field" key={field.key}>
-					<label>
+					<label htmlFor={`${id}-${field.key}`}>
 						{field.label}
 						{field.required ? ' *' : ''}
 					</label>
 					<input
+						id={`${id}-${field.key}`}
 						data-otp-extra={field.key}
 						placeholder={field.placeholder || ''}
 						value={extras[field.key] || ''}
@@ -131,8 +133,10 @@ export function OtpWidget({ purpose, extraFields = [], submitLabel = 'تایید
 				</div>
 			))}
 			<div className="field">
-				<label>شماره موبایل</label>
+				<label htmlFor={`${id}-phone`}>شماره موبایل</label>
 				<input
+					id={`${id}-phone`}
+					autoComplete="tel"
 					data-otp-phone
 					placeholder="09..."
 					inputMode="tel"
@@ -147,8 +151,10 @@ export function OtpWidget({ purpose, extraFields = [], submitLabel = 'تایید
 				{coolingDown ? `ارسال مجدد (${faNumber(remaining)})` : SEND_LABEL}
 			</button>
 			<div className="field" data-otp-code-field hidden={!sent}>
-				<label>کد تایید</label>
+				<label htmlFor={`${id}-code`}>کد تایید</label>
 				<input
+					id={`${id}-code`}
+					autoComplete="one-time-code"
 					data-otp-code
 					inputMode="numeric"
 					maxLength={6}

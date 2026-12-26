@@ -131,13 +131,12 @@ export default function TicTacToe({ onExit }: { onExit: () => void }) {
 					<p className="bd-status" aria-live="polite">
 						{phase === 'over' ? `دست ${fa(match.round)} · مساوی‌ها: ${fa(match.draws)}` : botTurn ? 'ربات داره فکر می‌کنه…' : `نوبت ${settings.names[turn]}`}
 					</p>
-					<div className={`ttt-board${phase === 'over' ? ' done' : ''}`} role="grid" aria-label="صفحه‌ی دوز">
+					<div className={`ttt-board${phase === 'over' ? ' done' : ''}`} role="group" aria-label="صفحه‌ی دوز">
 						{board.map((cell, i) => (
 							<button
 								key={i}
 								type="button"
-								role="gridcell"
-								className={`ttt-cell${winLine.includes(i) ? ' win' : ''}`}
+											className={`ttt-cell${winLine.includes(i) ? ' win' : ''}`}
 								aria-label={`خانه‌ی ${fa(i + 1)}${cell === null ? '، خالی' : cell === 0 ? '، ضربدر' : '، دایره'}`}
 								disabled={cell !== null || phase !== 'play' || botTurn}
 								onClick={() => place(i, turn)}

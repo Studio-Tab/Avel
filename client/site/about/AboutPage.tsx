@@ -5,11 +5,14 @@ import { useGamesEnabled } from '../../shared/chrome/SiteChrome';
 import { headerOnScroll, heroParallax, revealOnScroll } from './effects';
 import { invitationLine, persianYear, weekLines, type WorkingDay } from './hours';
 import { BRAND } from '../../shared/brand';
+import { pageData } from '../../shared/page-data';
 
 /** The café's working hours from the panel (null while loading, [] when they could not be read). */
 function useWorkingHours(): WorkingDay[] | null {
-	const [days, setDays] = useState<WorkingDay[] | null>(null);
+	const known = pageData().hours;
+	const [days, setDays] = useState<WorkingDay[] | null>(known ?? null);
 	useEffect(() => {
+		if (known) return;
 		let current = true;
 		api<{ days: WorkingDay[] }>('/api/working-hours')
 			.then((res) => current && setDays(Array.isArray(res.days) ? res.days : []))
@@ -17,18 +20,19 @@ function useWorkingHours(): WorkingDay[] | null {
 		return () => {
 			current = false;
 		};
-	}, []);
+	}, [known]);
 	return days;
 }
 
-/** Counts up from ۰ to `target` (ease-out, 1.5 s) the first time it is half visible. */
+/** Counts up from ۰ to `target` (ease-out, 1.5 s) the first time it is half visible. The page's HTML has the real number. */
 function Counter({ target }: { target: number }) {
 	const ref = useRef<HTMLSpanElement>(null);
-	const [value, setValue] = useState(0);
+	const [value, setValue] = useState(target);
 
 	useEffect(() => {
 		const el = ref.current;
 		if (!el) return;
+		setValue(0);
 		let frame = 0;
 		const io = new IntersectionObserver(
 			(entries) => {
@@ -56,6 +60,28 @@ function Counter({ target }: { target: number }) {
 			{faDigits(value)}
 		</span>
 	);
+}
+
+/** A photo of client/public/images with its small copy («…-s.webp», 480 px wide) for phones. */
+function Photo({ file, alt }: { file: string; alt: string }) {
+	const src = `/images/${file}`;
+	return <img src={src} srcSet={`${src.replace('.webp', '-s.webp')} 480w, ${src} 1000w`} sizes="(max-width: 767px) 50vw, 33vw" alt={alt} loading="lazy" decoding="async" />;
+}
+
+/**
+ * The map is Google's: a heavy page of its own inside this one. It is only loaded once the visitor starts to scroll
+ * (it stands at the bottom), so the page itself opens without waiting for it.
+ */
+function useScrolled(): boolean {
+	const [scrolled, setScrolled] = useState(false);
+	useEffect(() => {
+		// opened at «#s-hours» or reloaded further down: the page is not at its top
+		if (window.scrollY > 0 || window.location.hash) return setScrolled(true);
+		const onScroll = () => setScrolled(true);
+		window.addEventListener('scroll', onScroll, { passive: true, once: true });
+		return () => window.removeEventListener('scroll', onScroll);
+	}, []);
+	return scrolled;
 }
 
 const POPULAR = [
@@ -87,6 +113,7 @@ export function AboutPage() {
 	const heroBgRef = useRef<HTMLDivElement>(null);
 	const games = useGamesEnabled();
 	const hours = useWorkingHours();
+	const scrolled = useScrolled();
 	const hourLines = hours?.length ? weekLines(hours) : [];
 	const invitation = hours?.length ? invitationLine(hours) : null;
 
@@ -127,173 +154,179 @@ export function AboutPage() {
 				</a>
 			</header>
 
-			<section className="s-hero" id="s-hero">
-				<div className="s-hero__bg" ref={heroBgRef}></div>
-				<div className="s-hero__overlay"></div>
-				<div className="s-hero__content">
-					<span className="s-hero__eyebrow" data-reveal>
-						کافه · رستوران · صبحانه
-					</span>
-					<h1 className="s-hero__title" data-reveal>
-						{BRAND.nameFa}
-					</h1>
-					<p className="s-hero__sub" data-reveal>
-						سه فضای متفاوت، یک حال‌وهوای مشترک؛
-						<br />
-						برای قهوه، غذا و لحظه‌هایی که فراموش نمیشن
-					</p>
-					<a href="/menu" className="s-hero__cta" data-reveal>
-						مشاهده منو
-					</a>
-				</div>
-				<div className="s-hero__scroll">
-					<span className="s-hero__scroll-line"></span>
-				</div>
-			</section>
-
-			<section className="s-why" id="s-why">
-				<div className="s-why__inner">
-					<div className="s-why__text" data-reveal>
-						<p className="section-sub">تجربه‌ای متفاوت از خوردن، نوشیدن و لذت بردن در یک فضای منحصربه‌فرد</p>
-					</div>
-					<div className="s-why__stats" data-stagger>
-						<div className="s-stat" data-reveal>
-							<div className="s-stat__value">
-								<Counter target={5} /> <span className="s-stat__plus">+</span>
-							</div>
-							<span className="s-stat__label">سال تجربه</span>
-						</div>
-						<div className="s-stat" data-reveal>
-							<div className="s-stat__value">
-								<Counter target={100} /> <span className="s-stat__plus">+</span>
-							</div>
-							<span className="s-stat__label">آیتم متنوع</span>
-						</div>
-						<div className="s-stat" data-reveal>
-							<div className="s-stat__value">
-								<Counter target={3} />
-							</div>
-							<span className="s-stat__label">فضای متفاوت</span>
-						</div>
-					</div>
-				</div>
-			</section>
-
-			<section className="s-spaces" id="s-spaces">
-				<div className="s-features__grid" data-stagger>
-					{FEATURES.map((feature) => (
-						<div className="s-feat" data-reveal key={feature.image}>
-							<div className="s-feat__img">
-								<img src={`/images/${feature.image}`} alt={feature.alt} loading="lazy" />
-							</div>
-							<div className="s-feat__body">
-								<h3 className="s-feat__title">{feature.title}</h3>
-								<p className="s-feat__desc">{feature.desc}</p>
-							</div>
-						</div>
-					))}
-				</div>
-			</section>
-
-			<section className="s-popular" id="s-popular">
-				<div className="s-popular__header" data-reveal>
-					<h2 className="section-title">این‌هارو همه دوست دارن!</h2>
-					<p className="section-sub">آیتم‌هایی که دل هر مهمانی را می‌برند</p>
-				</div>
-				<div className="s-popular__bento" data-stagger>
-					{POPULAR.map((item) => (
-						<div className="s-pop" data-reveal key={item.image}>
-							{/* the name is written on the photo; a screen reader reads it once, from the label */}
-							<img src={`/images/${item.image}`} alt="" loading="lazy" />
-							<div className="s-pop__overlay"></div>
-							<span className="s-pop__name">{item.name}</span>
-						</div>
-					))}
-				</div>
-			</section>
-
-			<section className="s-gallery" id="s-gallery">
-				<div className="s-gallery__header" data-reveal>
-					<h2 className="section-title">{`نگاهی به گوشه‌و‌کنار ${BRAND.nameFa}`}</h2>
-					<p className="section-sub">هر میز، یه داستان</p>
-				</div>
-				<div className="s-gallery__grid" data-stagger>
-					{GALLERY.map((image) => (
-						<div className="s-gallery__item" data-reveal key={image}>
-							<img src={`/images/${image}`} alt={`فضای ${BRAND.nameFa}`} loading="lazy" />
-						</div>
-					))}
-				</div>
-			</section>
-
-			<section className="s-hours" id="s-hours">
-				<div className="s-hours__inner" data-stagger>
-					<div className="s-hours__card" data-reveal>
-						{hours === null || hourLines.length > 0 ? (
-							<>
-								<div className="s-hours__row">
-									<span className="s-hours__label">ساعات کاری</span>
-									<span className="s-hours__value" aria-busy={hours === null || undefined}>
-										{hours === null
-											? '…'
-											: hourLines.map((line, i) =>
-													hourLines.length === 1 ? (
-														<span className="s-hours__line" key={i}>
-															{line.days}
-															<br />
-															{line.hours}
-														</span>
-													) : (
-														<span className="s-hours__line" key={i}>{`${line.days}: ${line.hours}`}</span>
-													),
-												)}
-									</span>
-								</div>
-								<div className="s-hours__divider"></div>
-							</>
-						) : null}
-						<div className="s-hours__row">
-							<span className="s-hours__label">آدرس</span>
-							<span className="s-hours__value">
-								{BRAND.contact.addressLines.map((line, i) => (
-									<span className="s-hours__line" key={i}>
-										{line}
-									</span>
-								))}
-							</span>
-						</div>
-						<div className="s-hours__divider"></div>
-						<div className="s-hours__row">
-							<span className="s-hours__label">تماس</span>
-							<span className="s-hours__value">
-								<a href={TEL}>{faDigits(BRAND.contact.phone)}</a>
-							</span>
-						</div>
-						<a href={MAP_LINK} target="_blank" rel="noopener" className="s-hours__map-btn">
-							باز کردن در نقشه ←
+			{/* no box of its own: the sections stay what the page's layout sees */}
+			<main style={{ display: 'contents' }}>
+				<section className="s-hero" id="s-hero">
+					<div className="s-hero__bg" ref={heroBgRef}></div>
+					<div className="s-hero__overlay"></div>
+					<div className="s-hero__content">
+						<span className="s-hero__eyebrow" data-reveal>
+							کافه · رستوران · صبحانه
+						</span>
+						<h1 className="s-hero__title" data-reveal>
+							{BRAND.nameFa}
+						</h1>
+						<p className="s-hero__sub" data-reveal>
+							سه فضای متفاوت، یک حال‌وهوای مشترک؛
+							<br />
+							برای قهوه، غذا و لحظه‌هایی که فراموش نمیشن
+						</p>
+						<a href="/menu" className="s-hero__cta" data-reveal>
+							مشاهده منو
 						</a>
 					</div>
-					<div className="s-hours__map" data-reveal>
-						<iframe
-							src={MAP_EMBED}
-							loading="lazy"
-							referrerPolicy="no-referrer-when-downgrade"
-							title={`موقعیت ${BRAND.cafeFa} روی نقشه`}
-							allowFullScreen
-						></iframe>
+					<div className="s-hero__scroll">
+						<span className="s-hero__scroll-line"></span>
 					</div>
-				</div>
-			</section>
+				</section>
 
-			<section className="s-cta" id="s-cta">
-				<div className="s-cta__text" data-reveal>
-					<h2 className="s-cta__title">یه فنجون قهوه منتظرته</h2>
-					{invitation && <p className="s-cta__sub">{invitation}</p>}
-				</div>
-				<a href="/menu" className="s-cta__btn" data-reveal>
-					{`بیا ${BRAND.nameFa}`}
-				</a>
-			</section>
+				<section className="s-why" id="s-why">
+					<div className="s-why__inner">
+						<div className="s-why__text" data-reveal>
+							<p className="section-sub">تجربه‌ای متفاوت از خوردن، نوشیدن و لذت بردن در یک فضای منحصربه‌فرد</p>
+						</div>
+						<div className="s-why__stats" data-stagger>
+							<div className="s-stat" data-reveal>
+								<div className="s-stat__value">
+									<Counter target={5} /> <span className="s-stat__plus">+</span>
+								</div>
+								<span className="s-stat__label">سال تجربه</span>
+							</div>
+							<div className="s-stat" data-reveal>
+								<div className="s-stat__value">
+									<Counter target={100} /> <span className="s-stat__plus">+</span>
+								</div>
+								<span className="s-stat__label">آیتم متنوع</span>
+							</div>
+							<div className="s-stat" data-reveal>
+								<div className="s-stat__value">
+									<Counter target={3} />
+								</div>
+								<span className="s-stat__label">فضای متفاوت</span>
+							</div>
+						</div>
+					</div>
+				</section>
+
+				<section className="s-spaces" id="s-spaces">
+					<div className="s-features__grid" data-stagger>
+						{FEATURES.map((feature) => (
+							<div className="s-feat" data-reveal key={feature.image}>
+								<div className="s-feat__img">
+									<Photo file={feature.image} alt={feature.alt} />
+								</div>
+								<div className="s-feat__body">
+									<h2 className="s-feat__title">{feature.title}</h2>
+									<p className="s-feat__desc">{feature.desc}</p>
+								</div>
+							</div>
+						))}
+					</div>
+				</section>
+
+				<section className="s-popular" id="s-popular">
+					<div className="s-popular__header" data-reveal>
+						<h2 className="section-title">این‌هارو همه دوست دارن!</h2>
+						<p className="section-sub">آیتم‌هایی که دل هر مهمانی را می‌برند</p>
+					</div>
+					<div className="s-popular__bento" data-stagger>
+						{POPULAR.map((item) => (
+							<div className="s-pop" data-reveal key={item.image}>
+								{/* the name is written on the photo; a screen reader reads it once, from the label */}
+								<Photo file={item.image} alt="" />
+								<div className="s-pop__overlay"></div>
+								<span className="s-pop__name">{item.name}</span>
+							</div>
+						))}
+					</div>
+				</section>
+
+				<section className="s-gallery" id="s-gallery">
+					<div className="s-gallery__header" data-reveal>
+						<h2 className="section-title">{`نگاهی به گوشه‌و‌کنار ${BRAND.nameFa}`}</h2>
+						<p className="section-sub">هر میز، یه داستان</p>
+					</div>
+					<div className="s-gallery__grid" data-stagger>
+						{GALLERY.map((image) => (
+							<div className="s-gallery__item" data-reveal key={image}>
+								<Photo file={image} alt={`فضای ${BRAND.nameFa}`} />
+							</div>
+						))}
+					</div>
+				</section>
+
+				<section className="s-hours" id="s-hours">
+					<div className="s-hours__inner" data-stagger>
+						<div className="s-hours__card" data-reveal>
+							{hours === null || hourLines.length > 0 ? (
+								<>
+									<div className="s-hours__row">
+										<span className="s-hours__label">ساعات کاری</span>
+										<span className="s-hours__value" aria-busy={hours === null || undefined}>
+											{hours === null
+												? '…'
+												: hourLines.map((line, i) =>
+														hourLines.length === 1 ? (
+															<span className="s-hours__line" key={i}>
+																{line.days}
+																<br />
+																{line.hours}
+															</span>
+														) : (
+															<span className="s-hours__line" key={i}>{`${line.days}: ${line.hours}`}</span>
+														),
+													)}
+										</span>
+									</div>
+									<div className="s-hours__divider"></div>
+								</>
+							) : null}
+							<div className="s-hours__row">
+								<span className="s-hours__label">آدرس</span>
+								<span className="s-hours__value">
+									{BRAND.contact.addressLines.map((line, i) => (
+										<span className="s-hours__line" key={i}>
+											{line}
+										</span>
+									))}
+								</span>
+							</div>
+							<div className="s-hours__divider"></div>
+							<div className="s-hours__row">
+								<span className="s-hours__label">تماس</span>
+								<span className="s-hours__value">
+									<a href={TEL}>{faDigits(BRAND.contact.phone)}</a>
+								</span>
+							</div>
+							<a href={MAP_LINK} target="_blank" rel="noopener" className="s-hours__map-btn">
+								باز کردن در نقشه ←
+							</a>
+						</div>
+						<div className="s-hours__map" data-reveal>
+							{scrolled && (
+								<iframe
+									src={MAP_EMBED}
+									loading="lazy"
+									referrerPolicy="no-referrer-when-downgrade"
+									title={`موقعیت ${BRAND.cafeFa} روی نقشه`}
+									allowFullScreen
+								></iframe>
+							)}
+						</div>
+					</div>
+				</section>
+
+				<section className="s-cta" id="s-cta">
+					<div className="s-cta__text" data-reveal>
+						<h2 className="s-cta__title">یه فنجون قهوه منتظرته</h2>
+						{invitation && <p className="s-cta__sub">{invitation}</p>}
+					</div>
+					<a href="/menu" className="s-cta__btn" data-reveal>
+						{`بیا ${BRAND.nameFa}`}
+					</a>
+				</section>
+
+			</main>
 
 			<footer className="s-footer">
 				<div className="s-footer__inner">
@@ -325,7 +358,7 @@ export function AboutPage() {
 					</div>
 				</div>
 				<div className="s-footer__bottom">
-					<p>{`© ${persianYear()} ${BRAND.cafeFa} · تمام حقوق محفوظ است`}</p>
+					<p suppressHydrationWarning>{`© ${persianYear()} ${BRAND.cafeFa} · تمام حقوق محفوظ است`}</p>
 				</div>
 			</footer>
 		</>

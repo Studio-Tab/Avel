@@ -44,7 +44,8 @@
 	border: 1px solid var(--line);
 	border-radius: 26px;
 	box-shadow: var(--shadow);
-	animation: rise 0.4s var(--ease-out) both;
+	/* moves only: a card that starts invisible also counts as an empty page until it has faded in */
+	animation: login-settle 0.4s var(--ease-out) both;
 }
 
 .login-head {
@@ -114,5 +115,11 @@
 	.login-card {
 		padding: 28px 20px 22px;
 		border-radius: 22px;
+	}
+}
+
+@keyframes login-settle {
+	from {
+		transform: translateY(10px);
 	}
 }

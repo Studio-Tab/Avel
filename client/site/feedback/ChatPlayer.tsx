@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { faNumber } from '../../shared/format';
 import { fetchReviews, type PublicReview } from './api';
+import { pageData } from '../../shared/page-data';
 import { BRAND } from '../../shared/brand';
 
 const DURATION = 4000; // shortest time a review stays before the next one
@@ -20,7 +20,11 @@ function Bubble({ text, name, date, variant }: { text: string; name: string | nu
 			<div className={`msg-bubble msg-bubble--${variant}`}>
 				{name ? <span className="msg-sender">{name}</span> : null}
 				<p className="msg-text">{text}</p>
-				{date ? <span className="msg-meta">{date}</span> : null}
+				{date ? (
+					<span className="msg-meta" suppressHydrationWarning>
+						{date}
+					</span>
+				) : null}
 			</div>
 		</div>
 	);
@@ -42,28 +46,31 @@ interface Slot {
 	motion: string;
 }
 
-/** Approved reviews played one after another like a chat, with next / previous / pause and dots. */
+const withDates = (list: PublicReview[]): Review[] => list.map((r) => ({ ...r, date: r.createdAt ? new Date(r.createdAt).toLocaleDateString('fa-IR') : null }));
+
+/** Approved reviews played one after another like a chat, with next / previous / pause; the dots show how far it is. */
 export function ChatPlayer() {
-	const [reviews, setReviews] = useState<Review[] | null>(null);
+	const known = pageData().reviews;
+	const [reviews, setReviews] = useState<Review[] | null>(() => (known ? withDates(known) : null));
 	const [failed, setFailed] = useState(false);
-	const [slots, setSlots] = useState<Slot[]>([]);
+	const [slots, setSlots] = useState<Slot[]>(known?.length ? [{ key: 0, index: 0, motion: '' }] : []);
 	const [current, setCurrent] = useState(0);
 	const [paused, setPaused] = useState(false);
 	/** Bumped to start the current review's time again (after a tap on the controls, or scrolling a long one). */
 	const [timerKey, setTimerKey] = useState(0);
 
-	const state = useRef({ current: 0, animating: false, count: 0, nextKey: 1 });
+	const state = useRef({ current: 0, animating: false, count: known?.length ?? 0, nextKey: 1 });
 	const pending = useRef<number[]>([]);
 
 	useEffect(() => {
+		if (known) return;
 		let cancelled = false;
 		fetchReviews()
 			.then((list) => {
 				if (cancelled) return;
-				const withDates = list.map((r) => ({ ...r, date: r.createdAt ? new Date(r.createdAt).toLocaleDateString('fa-IR') : null }));
-				state.current.count = withDates.length;
-				setReviews(withDates);
-				if (withDates.length) setSlots([{ key: 0, index: 0, motion: '' }]);
+				state.current.count = list.length;
+				setReviews(withDates(list));
+				if (list.length) setSlots([{ key: 0, index: 0, motion: '' }]);
 			})
 			.catch((error) => {
 				if (cancelled) return;
@@ -74,7 +81,7 @@ export function ChatPlayer() {
 		return () => {
 			cancelled = true;
 		};
-	}, []);
+	}, [known]);
 
 	const transition = useCallback((nextIndex: number, dir: 'next' | 'prev') => {
 		const s = state.current;
@@ -117,12 +124,6 @@ export function ChatPlayer() {
 	}, []);
 
 	const resetTimer = () => setTimerKey((k) => k + 1);
-
-	const goTo = (index: number) => {
-		if (index === state.current.current || state.current.animating) return;
-		transition(index, index > state.current.current ? 'next' : 'prev');
-		resetTimer();
-	};
 
 	const empty = failed || (reviews !== null && reviews.length === 0);
 
@@ -193,9 +194,10 @@ export function ChatPlayer() {
 					</svg>
 				</button>
 			</div>
-			<div className="chat-dots" id="chat-dots" style={empty ? { display: 'none' } : undefined}>
+			{/* only a sign, not buttons: a 5-pixel dot cannot be hit with a finger; the arrows above do the moving */}
+			<div className="chat-dots" id="chat-dots" aria-hidden="true" style={empty ? { display: 'none' } : undefined}>
 				{reviews?.map((_, i) => (
-					<button key={i} className={`chat-dot${i === current ? ' chat-dot--active' : ''}`} aria-label={`نظر ${faNumber(i + 1)}`} onClick={() => goTo(i)}></button>
+					<span key={i} className={`chat-dot${i === current ? ' chat-dot--active' : ''}`}></span>
 				))}
 			</div>
 		</div>

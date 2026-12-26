@@ -3,7 +3,6 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import cookieParser from 'cookie-parser';
 import compression from 'compression';
-import rateLimit from 'express-rate-limit';
 import path from 'path';
 import { config } from './config.js';
 import { authRouter } from './routes/auth.routes.js';
@@ -14,11 +13,15 @@ import { adminRouter } from './routes/admin.routes.js';
 import { menuRouter } from './routes/menu.routes.js';
 import { recommenderRouter } from './routes/recommender.routes.js';
 import { gamesRouter } from './routes/games.routes.js';
+import { cleanTextOnly, sameSiteOnly } from './middleware/request-guard.js';
+import { HttpError } from './lib/http-error.js';
 import { trackSiteVisit } from './middleware/site-visit.js';
 import { PRODUCTS_DIR, PRODUCTS_URL, THUMBS_URL, thumbnail } from './lib/uploads.js';
 import { clientFiles, legacyRedirects, serveNotFound, servePage } from './web/frontend.js';
+import { findPage } from './web/pages.js';
 import { seoRouter } from './web/seo.js';
 import { tableCallRouter } from './routes/table-call.routes.js';
+import { limit } from './lib/rate-limit.js';
 
 // Pages (React, see client/ and src/web/pages.ts):
 //   /, /menu, /feedback, /games             → café site
@@ -60,19 +63,26 @@ app.use(
 		crossOriginEmbedderPolicy: false,
 	}),
 );
+// the site uses none of these; code that ever got in could not either
+app.use((_req, res, next) => {
+	res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+	next();
+});
 // gzip برای JSON، HTML، JS و CSS (عکس‌ها خودشان فشرده‌اند و دست نمی‌خورند). مثلاً /api/games با همه‌ی کارت‌های
 // بازی‌ها چند برابر کوچک‌تر می‌شود. اگر nginx خودش gzip کند، این لایه دوباره فشرده نمی‌کند (پاسخ از قبل Content-Encoding دارد).
 app.use(compression());
 // در تست‌ها لاگ هر درخواست فقط خروجی را شلوغ می‌کند
 if (!config.isTest) app.use(morgan(config.isProd ? 'combined' : 'dev'));
-app.use(express.json({ limit: '1mb' }));
+app.use(sameSiteOnly);
+// only the panel sends anything long (a deck of cards); a visitor's forms are at most a few lines
+app.use('/api/admin', express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '32kb' }));
 app.use(cookieParser());
+app.use(cleanTextOnly);
 
 app.use(
 	'/api',
-	rateLimit({
-		// در تست‌های خودکار همه‌ی درخواست‌ها از یک IP می‌آیند
-		skip: () => config.isTest,
+	limit({
 		windowMs: 60 * 1000,
 		// Everyone on the café's Wi-Fi shares one public IP. A menu page alone makes about five API calls, so 120 a
 		// minute was reached by some 25 guests opening the menu at once, and then the whole café got «too many
@@ -83,6 +93,12 @@ app.use(
 		message: { message: 'تعداد درخواست‌ها زیاد بود؛ کمی بعد دوباره تلاش کن.' },
 	}),
 );
+// Answers about one person (an account, a booking, the panel) are never kept: not by the browser of a shared computer
+// after signing out, and not by a cache in front of the site.
+app.use(['/api/admin', '/api/me', '/api/otp', '/api/logout', '/api/reservations', '/api/payments', '/api/availability'], (_req, res, next) => {
+	res.setHeader('Cache-Control', 'no-store');
+	next();
+});
 app.get('/health', (_req, res) => res.json({ ok: true, service: 'roof' }));
 
 // ─── Pages ───────────────────────────────────────────────────────────────────
@@ -92,6 +108,9 @@ app.use(legacyRedirects);
 app.use(seoRouter);
 // «صدا کردن گارسون»: the guest's API (/api/table-call/…) and the QR sheet (/admin/table-qr)
 app.use(tableCallRouter);
+// drawing a page is work too: the same limit as the API, counted apart (files, images and scripts do not count)
+const pageLimit = limit({ windowMs: 60 * 1000, max: 600, message: 'تعداد درخواست‌ها زیاد بود؛ کمی بعد دوباره تلاش کن.' });
+app.use((req, res, next) => (findPage(req.path) ? pageLimit(req, res, next) : next()));
 app.use(trackSiteVisit);
 // Every product photo gets a new, unique file name (a changed photo is a new file), so a name's content never changes:
 // browsers may keep it for a year without asking again.
@@ -147,17 +166,22 @@ interface ErrorLike {
 }
 
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-	console.error(err);
 	const error: ErrorLike = typeof err === 'object' && err !== null ? (err as ErrorLike) : { message: String(err) };
 	// JSON خراب در body یعنی خطای کاربر، نه خطای سرور
 	const status = error.type === 'entity.parse.failed' ? 400 : error.status || error.statusCode || 500;
-	const safeMessage =
-		status < 500
-			? error.type === 'entity.parse.failed'
+	if (status >= 500) {
+		console.error(err);
+		return res.status(status).json({ message: config.isProd ? 'خطای داخلی سرور؛ کمی بعد دوباره تلاش کن.' : error.message });
+	}
+	// The visitor's mistake is not logged: a broken body's error carries the whole body, and with it the password or
+	// the code that was typed. Only our own messages are shown; a library's are English and repeat the input.
+	const message =
+		err instanceof HttpError
+			? err.message
+			: error.type === 'entity.parse.failed'
 				? 'بدنه‌ی درخواست JSON معتبر نیست.'
-				: error.message || 'درخواست نامعتبر است.'
-			: config.isProd
-				? 'خطای داخلی سرور؛ کمی بعد دوباره تلاش کن.'
-				: error.message;
-	res.status(status).json({ message: safeMessage });
+				: status === 413
+					? 'حجم درخواست بیش از حد مجاز است.'
+					: 'درخواست نامعتبر است.';
+	res.status(status).json({ message });
 });

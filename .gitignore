@@ -3,6 +3,12 @@ node_modules/
 .env.*
 !.env.example
 *.log
+
+# database copies and keys: they hold passwords and customers, and the repository is public
+*.dump
+*.dump.*
+*.pem
+*.key
 .DS_Store
 Thumbs.db
 

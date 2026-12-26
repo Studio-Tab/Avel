@@ -137,7 +137,7 @@ export function ProfilePage() {
 				<span className="eyebrow" style={{ alignSelf: 'center' }} id="authEyebrow">
 					{texts.eyebrow}
 				</span>
-				<h2 id="authTitle">{texts.title}</h2>
+				<h1 id="authTitle">{texts.title}</h1>
 				<p className="lede" style={{ marginInline: 'auto' }} id="authLede">
 					{texts.lede}
 				</p>
@@ -168,7 +168,7 @@ export function ProfilePage() {
 			<section id="accountHub" hidden={!loggedIn}>
 				<section className="page-head">
 					<span className="eyebrow">خوش اومدی</span>
-					<h2 id="hubGreeting">{greetingName ? `سلام ${greetingName}` : 'حساب من'}</h2>
+					<h1 id="hubGreeting">{greetingName ? `سلام ${greetingName}` : 'حساب من'}</h1>
 				</section>
 
 				<nav className="admin-menu" id="hubTabs" style={{ gridAutoFlow: 'column', gridTemplateColumns: 'none', width: 'fit-content', marginBottom: '18px' }}>
@@ -222,14 +222,14 @@ export function ProfilePage() {
 
 				<section className={`admin-section${tab === 'account' ? ' active' : ''}`}>
 					<div className="card card-pad" style={{ maxWidth: '420px' }}>
-						<h3>اطلاعات حساب</h3>
+						<h2>اطلاعات حساب</h2>
 						<div className="form-grid">
 							<div className="field">
-								<label>نام</label>
+								<label htmlFor="accountName">نام</label>
 								<input id="accountName" placeholder="نامت رو وارد کن" value={name} onChange={(event) => setName(event.target.value)} />
 							</div>
 							<div className="field">
-								<label>شماره موبایل</label>
+								<label htmlFor="accountPhone">شماره موبایل</label>
 								<input id="accountPhone" disabled value={user?.phone || ''} readOnly />
 							</div>
 							<button id="saveAccountBtn" className="secondary-btn" disabled={saving} onClick={saveName}>

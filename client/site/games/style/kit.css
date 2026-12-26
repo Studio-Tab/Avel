@@ -304,7 +304,7 @@
 }
 
 .gm-field-hint {
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 	font-size: 0.8rem;
 	line-height: 1.8;
 }
@@ -361,7 +361,7 @@
 
 .gm-name-remove {
 	background: transparent;
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 }
 
 .gm-add {
@@ -431,7 +431,7 @@
 }
 
 .gm-step-value span {
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 	font-size: 0.85rem;
 	font-weight: 700;
 }
@@ -753,7 +753,7 @@
 }
 
 .gm-turn-label {
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 	font-size: 0.9rem;
 	font-weight: 700;
 }
@@ -948,7 +948,7 @@
 }
 
 .gm-sheet .gm-muted {
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 }
 
 .gm-sheet-actions {
@@ -958,7 +958,7 @@
 }
 
 .gm-sheet .gm-btn-ghost {
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 }
 
 .gm-rules {

@@ -1,4 +1,4 @@
-import { Component, Suspense, useCallback, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
+import { Component, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
 import { errorText } from '../../shared/api';
 import { HamburgerButton, MobileDrawer, SiteFooter, useDrawer } from '../../shared/chrome/SiteChrome';
 import { CATALOG, isKnownGame, preloadGame } from './catalog';
@@ -7,12 +7,13 @@ import { clearSave, hasLiveSave } from './kit/persist';
 import { exitFullscreen } from './kit/screen';
 import { installAudioUnlock } from './kit/sound';
 import { BRAND } from '../../shared/brand';
+import { pageData } from '../../shared/page-data';
 import { TableCall } from '../../shared/chrome/TableCall';
 
 // /games: the list of games, and the game being played. A game opens in place (its address gets #spy,
 // #heads_up, …), so the phone's back button returns to the list and a reload stays in the game.
 
-type Load = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; data: GamesData; offline: boolean };
+type Load = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; data: GamesData; offline: boolean; /** Only the list came yet (with the page); the cards are on their way. */ listOnly?: boolean };
 
 /**
  * The game's code could not be downloaded: no connection (the café's Wi-Fi dropped), or the site was updated
@@ -79,25 +80,38 @@ class GameBoundary extends Component<{ game: GameKey; onLeave: () => void; child
 }
 
 const gameFromHash = (): GameKey | null => {
-	const key = decodeURIComponent(window.location.hash.slice(1));
+	// game keys are plain Latin words, so nothing to decode (decoding a broken «#%» took the whole page down)
+	const key = window.location.hash.slice(1);
 	return isKnownGame(key) ? key : null;
 };
 
+/** The list the server's page already shows. */
+function initialLoad(): Load {
+	const list = pageData().gameList;
+	return list ? { state: 'ready', data: { enabled: true, games: list, decks: [] }, offline: false, listOnly: true } : { state: 'loading' };
+}
+
 export function GamesPage() {
 	const drawer = useDrawer();
-	const [load, setLoad] = useState<Load>({ state: 'loading' });
-	const [game, setGame] = useState<GameKey | null>(gameFromHash);
+	const [load, setLoad] = useState<Load>(initialLoad);
+	// the server knows neither the address's #game nor this phone's saves: both are read right after the first drawing
+	const [mounted, setMounted] = useState(false);
+	const [game, setGame] = useState<GameKey | null>(null);
 	const gameRef = useRef(game);
 	gameRef.current = game;
 
 	const fetchData = useCallback(() => {
-		setLoad({ state: 'loading' });
+		setLoad((now) => (now.state === 'ready' ? now : { state: 'loading' }));
 		loadGames().then(
 			({ data, offline }) => setLoad({ state: 'ready', data, offline }),
 			(error) => setLoad({ state: 'error', message: errorText(error, 'بازی‌ها بارگذاری نشد.') }),
 		);
 	}, []);
 
+	useLayoutEffect(() => {
+		setMounted(true);
+		setGame(gameFromHash());
+	}, []);
 	useEffect(() => installAudioUnlock(), []);
 
 	useEffect(() => {
@@ -118,11 +132,12 @@ export function GamesPage() {
 
 	const available: GameKey[] = load.state === 'ready' && load.data.enabled ? load.data.games.filter(isKnownGame) : [];
 	const playing = game && available.includes(game) ? game : null;
+	const cardsReady = load.state === 'ready' && !load.listOnly;
 
 	// The cards are kept on the phone so the games still open when the café's Wi-Fi drops, but a game whose code
 	// was never downloaded could not open then. So, once the list is in (online), the games' code comes too, in
 	// the background: about 50 KB for all of them.
-	const availableKey = load.state === 'ready' && !load.offline ? available.join() : '';
+	const availableKey = cardsReady && !load.offline ? available.join() : '';
 	useEffect(() => {
 		if (!availableKey) return;
 		const timer = window.setTimeout(() => availableKey.split(',').forEach((key) => preloadGame(key as GameKey)), 1500);
@@ -151,6 +166,8 @@ export function GamesPage() {
 	};
 
 	if (playing && load.state === 'ready' && load.data.enabled) {
+		// opened right away: its cards are a moment behind the list
+		if (!cardsReady) return <div className="gm-frame gm-light gm-loading" aria-busy="true" />;
 		const { Component } = CATALOG[playing];
 		return (
 			<GameBoundary key={playing} game={playing} onLeave={() => exit(playing)}>
@@ -207,7 +224,7 @@ export function GamesPage() {
 						<ul className="gm-games">
 							{available.map((key, index) => {
 								const info = CATALOG[key];
-								const saved = hasLiveSave(key);
+								const saved = mounted && hasLiveSave(key);
 								return (
 									<li key={key} style={{ animationDelay: `${index * 60}ms` }}>
 										<button type="button" className="gm-game-card" onClick={() => open(key)} onPointerDown={() => preloadGame(key)}>

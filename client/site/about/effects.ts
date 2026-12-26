@@ -9,7 +9,11 @@ export function headerOnScroll(header: HTMLElement): () => void {
 	return () => window.removeEventListener('scroll', update);
 }
 
-/** [data-reveal] elements fade in when scrolled into view, staggered within their [data-stagger] group. */
+/**
+ * [data-reveal] elements fade in when scrolled into view, staggered within their [data-stagger] group. The hiding style
+ * only starts here (.js-ready), and never for what is already on screen: the server's page shows it from the first
+ * moment, and hiding it to fade it in again would only be a flicker and a later page.
+ */
 export function revealOnScroll(root: HTMLElement): () => void {
 	const io = new IntersectionObserver(
 		(entries) => {
@@ -25,7 +29,11 @@ export function revealOnScroll(root: HTMLElement): () => void {
 		},
 		{ threshold: 0.1, rootMargin: '0px 0px -40px 0px' },
 	);
-	root.querySelectorAll('[data-reveal]').forEach((el) => io.observe(el));
+	// measured first, marked after: mixing the two makes the browser lay the page out again for every element
+	const items = [...root.querySelectorAll('[data-reveal]')];
+	const onScreen = items.map((el) => el.getBoundingClientRect().top < window.innerHeight);
+	items.forEach((el, i) => (onScreen[i] ? el.classList.add('is-revealed') : io.observe(el)));
+	root.classList.add('js-ready');
 	return () => io.disconnect();
 }
 

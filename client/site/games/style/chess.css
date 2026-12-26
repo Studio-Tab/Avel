@@ -157,7 +157,7 @@
 
 .ch-lead {
 	margin-left: 0.75rem;
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 	font-size: 0.82rem;
 	font-weight: 800;
 }

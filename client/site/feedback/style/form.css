@@ -11,7 +11,7 @@ display: flex;
 }
 
 .field-input::placeholder {
-color: var(--deep-tauqe);
+color: var(--muted-text-color);
 }
 
 .field-input:focus {
@@ -100,7 +100,7 @@ font-size: 1.1rem;
 
 .form-subtitle {
 font-size: 0.77rem;
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 }
 
 .feedback-form {
@@ -121,7 +121,7 @@ font-size: 0.8rem;
 .optional {
 font-weight: 400;
 	font-size: 0.72rem;
-	color: var(--deep-tauqe);
+	color: var(--muted-text-color);
 }
 
 .field-input {
@@ -147,7 +147,7 @@ resize: vertical;
 
 .char-count {
 font-size: 0.69rem;
-	color: var(--deep-tauqe);
+	color: var(--muted-text-color);
 	transition: color 0.2s ease;
 }
 
@@ -208,7 +208,7 @@ font-size: 1.2rem;
 
 .form-subtitle {
 font-size: 0.8rem;
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 }
 
 .feedback-form {
@@ -229,7 +229,7 @@ font-weight: 600;
 .optional {
 font-weight: 400;
 	font-size: 0.73rem;
-	color: var(--deep-tauqe);
+	color: var(--muted-text-color);
 }
 
 .field-input {
@@ -253,7 +253,7 @@ resize: vertical;
 }
 
 .char-count {
-color: var(--deep-tauqe);
+color: var(--muted-text-color);
 	font-size: 0.7rem;
 	transition: color 0.2s ease;
 }
@@ -316,7 +316,7 @@ font-family: "Lora", serif;
 .form-subtitle {
 font-family: "Baloo Bhaijaan 2", sans-serif;
 	font-size: 0.82rem;
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 }
 
 .feedback-form {
@@ -338,7 +338,7 @@ font-family: "Baloo Bhaijaan 2", sans-serif;
 .optional {
 font-weight: 400;
 	font-size: 0.74rem;
-	color: var(--deep-tauqe);
+	color: var(--muted-text-color);
 }
 
 .field-input {
@@ -365,7 +365,7 @@ resize: vertical;
 .char-count {
 font-family: "Baloo Bhaijaan 2", sans-serif;
 	font-size: 0.7rem;
-	color: var(--deep-tauqe);
+	color: var(--muted-text-color);
 	transition: color 0.2s ease;
 }
 

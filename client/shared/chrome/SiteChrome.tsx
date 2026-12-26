@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { BRAND } from '../brand';
+import { pageData, pagePath } from '../page-data';
 
 // Pieces shared by every public page (menu, feedback, reservation) and the admin panel: the drawer (with its
 // hamburger button, on every screen size) and the footer. Styles: header.css and footer.css in this folder.
@@ -139,29 +140,22 @@ function fetchGamesEnabled(): Promise<boolean> {
 
 /** Whether the games page is open to customers (false until known). */
 export function useGamesEnabled(): boolean {
-	const [enabled, setEnabled] = useState(false);
+	const known = pageData().games;
+	const [enabled, setEnabled] = useState(known ?? false);
 	useEffect(() => {
+		if (known !== undefined) return;
 		let current = true;
 		fetchGamesEnabled().then((value) => current && setEnabled(value));
 		return () => {
 			current = false;
 		};
-	}, []);
+	}, [known]);
 	return enabled;
 }
 
 /** The links to show: «بازی‌ها» only while the games page is on. */
 function useShownLinks(links: LinkKey[]): LinkKey[] {
-	const wantsGames = links.includes('games');
-	const [games, setGames] = useState(false);
-	useEffect(() => {
-		if (!wantsGames) return;
-		let current = true;
-		fetchGamesEnabled().then((value) => current && setGames(value));
-		return () => {
-			current = false;
-		};
-	}, [wantsGames]);
+	const games = useGamesEnabled();
 	return links.filter((key) => key !== 'games' || games);
 }
 
@@ -239,8 +233,7 @@ export function HamburgerButton({ drawer }: { drawer: Drawer }) {
 /** The backdrop and the drawer itself (placed at the end of the page, like the original markup). */
 /** The page the visitor is on is left out of the drawer (a link to itself would only reload it). */
 function isCurrentPage(href: string): boolean {
-	const here = window.location.pathname.replace(/\/+$/, '') || '/';
-	return href === here;
+	return href === pagePath();
 }
 
 export function MobileDrawer({ drawer, links }: { drawer: Drawer; links: LinkKey[] }) {
@@ -294,8 +287,8 @@ export function SiteFooter({ links, className }: { links: LinkKey[]; className?:
 		<footer className={className ? `menu-footer ${className}` : 'menu-footer'}>
 			<div>
 				<div className="menu-footer-top">
-					<h6 className="menu-footer-subtitle">your daily escape</h6>
-					<h4 className="menu-footer-title">{`${BRAND.nameEn},`}</h4>
+					<p className="menu-footer-subtitle">your daily escape</p>
+					<p className="menu-footer-title">{`${BRAND.nameEn},`}</p>
 				</div>
 				<div>
 					<ul className="menu-footer-links">
@@ -307,8 +300,8 @@ export function SiteFooter({ links, className }: { links: LinkKey[]; className?:
 					</ul>
 				</div>
 			</div>
-			<h6 className="menu-footer-copyright">{`تمامی حقوق این سایت متعلق به ${BRAND.cafeFa} می‌باشد.`}</h6>
-			<h6 className="menu-footer-credit">{CREDIT}</h6>
+			<p className="menu-footer-copyright">{`تمامی حقوق این سایت متعلق به ${BRAND.cafeFa} می‌باشد.`}</p>
+			<p className="menu-footer-credit">{CREDIT}</p>
 		</footer>
 	);
 }

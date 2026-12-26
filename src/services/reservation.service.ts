@@ -82,6 +82,8 @@ function isStringArray(value: unknown): value is string[] {
 	return Array.isArray(value) && value.every((item) => typeof item === 'string');
 }
 
+const MAX_TOTAL = 2_000_000_000;
+
 export async function createReservationHold({
 	tableIds,
 	date,
@@ -114,6 +116,9 @@ export async function createReservationHold({
 	// قیمت از تنظیمات خونده می‌شه نه از ورودی کاربر، وگرنه می‌شد مبلغ دلخواه فرستاد
 	const decorationPrice = numberSetting(settings, 'decorationPrice', 0, { min: 0 });
 	const decorationAmount = decoration && decorationPrice > 0 ? decorationPrice : 0;
+	const totalAmount = pricePerGuest * guestCount + decorationAmount;
+	// the column's limit: a mistyped price (settings allow 100 million) times fifty guests was an internal error
+	if (totalAmount > MAX_TOTAL) throw createHttpError(400, 'مبلغ این رزرو بیش از حد مجاز است؛ با کافه تماس بگیر.');
 	const safeDecorationNote = decorationAmount > 0 && decorationNote ? String(decorationNote).trim().slice(0, 200) || null : null;
 
 	try {
@@ -132,7 +137,6 @@ export async function createReservationHold({
 					// رزرو دستی پرسنل (تلفنی/حضوری) می‌تونه برای همین الان یا چند دقیقه‌ی بعد ثبت بشه
 					ignoreLeadTime: source === 'ADMIN_MANUAL',
 				});
-				const totalAmount = pricePerGuest * guestCount + decorationAmount;
 				const startAt = combineDateAndTime(date, startTime);
 				const endAt = addMinutes(startAt, durationMinutes);
 				const trackingCode = await uniqueTrackingCode(tx);

@@ -1,5 +1,5 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
-import type { AdminRole } from '@prisma/client';
+import type { AdminRole, AdminUser } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
 import { verifyAdminToken, verifyUserToken } from '../lib/auth.js';
 
@@ -49,6 +49,19 @@ export async function requireUser(req: Request, res: Response, next: NextFunctio
 		console.error('requireUser: خواندن کاربر از دیتابیس ناموفق بود', error);
 		res.status(503).json({ message: 'سرویس موقتاً در دسترس نیست؛ کمی بعد دوباره تلاش کن.' });
 	}
+}
+
+/** The admin a session cookie belongs to, as things are now (null: signed out, deactivated, password changed, …). */
+export async function sessionAdmin(token: unknown): Promise<AdminUser | null> {
+	if (typeof token !== 'string') return null;
+	let payload: { sub: string; ver?: number };
+	try {
+		payload = verifyAdminToken(token);
+	} catch {
+		return null;
+	}
+	const admin = await prisma.adminUser.findUnique({ where: { id: payload.sub } });
+	return admin?.isActive && (payload.ver ?? 0) === (admin.tokenVersion ?? 0) ? admin : null;
 }
 
 export async function requireAdmin(req: Request, res: Response, next: NextFunction): Promise<unknown> {

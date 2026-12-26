@@ -32,6 +32,8 @@ let server: Server | undefined;
 let base = '';
 let prisma: PrismaClient;
 const smsLog: string[] = [];
+/** The fake Zarinpal: what it was asked, and answers prepared for one authority («verify.json A123»). */
+const gateway = { calls: [] as Record<string, unknown>[], answers: new Map<string, object | string>() };
 
 interface ApiResponse {
 	status: number;
@@ -149,8 +151,14 @@ describe('Roof API (integration)', { skip }, () => {
 			if (!target.includes('zarinpal.com')) return realFetch(url, options);
 			const body = JSON.parse(String(options?.body));
 			if (target.endsWith('/request.json')) {
-				return new Response(JSON.stringify({ data: { code: 100, authority: `A${Date.now()}${Math.floor(Math.random() * 1000)}` } }));
+				gateway.calls.push({ url: 'request.json', ...body });
+				return new Response(JSON.stringify({ data: { code: 100, authority: `A${Date.now()}${Math.floor(Math.random() * 1e6)}` } }));
 			}
+			gateway.calls.push({ url: target.split('/').pop()!, ...body });
+			const planned = gateway.answers.get(`${target.split('/').pop()} ${body.authority}`);
+			if (planned === 'down') throw new Error('network');
+			if (planned) return new Response(typeof planned === 'string' ? planned : JSON.stringify(planned));
+			if (target.endsWith('/inquiry.json')) return new Response(JSON.stringify({ data: { code: 100, status: 'IN_BANK' }, errors: [] }));
 			// verify: authorities starting with "BAD" fail, everything else succeeds
 			const ok = !String(body.authority).startsWith('BAD');
 			return new Response(JSON.stringify({ data: ok ? { code: 100, ref_id: 987654 } : { code: -51 }, errors: ok ? [] : { code: -51 } }));
@@ -2182,6 +2190,770 @@ describe('Roof API (integration)', { skip }, () => {
 			const replaced = await dev.post('/api/admin/table-codes/replace', {});
 			assert.equal(replaced.status, 200);
 			assert.equal((await client().get(`/api/table-call/${token}`)).status, 404, 'the old sticker stops working');
+		});
+	});
+
+	describe('sign-in and access (security)', () => {
+		const cookieOf = (c: Client) => [...c.jar].map(([k, v]) => `${k}=${v}`).join('; ');
+		/** A second browser with a copy of this one's cookies. */
+		const copyOf = (c: Client) => {
+			const copy = client();
+			for (const [name, value] of c.jar) copy.jar.set(name, value);
+			return copy;
+		};
+		const until = async (reader: ReadableStreamDefaultReader<Uint8Array>) => {
+			let text = '';
+			for (;;) {
+				const { value, done } = await reader.read();
+				if (done) return text;
+				text += new TextDecoder().decode(value);
+			}
+		};
+		let manager: Client;
+		let staff: Client;
+		let staffId: string;
+
+		before(async () => {
+			for (const [username, role] of [['sec-main', 'MAIN'], ['sec-staff', 'SECONDARY']]) {
+				const made = await dev.post('/api/admin/admins', { username, name: username, role, password: 'Night-Tea-42' });
+				assert.equal(made.status, 201, made.text);
+				if (role === 'SECONDARY') staffId = made.json.admin.id;
+			}
+			manager = await login('sec-main', 'Night-Tea-42');
+			staff = await login('sec-staff', 'Night-Tea-42');
+		});
+
+		test('every route of the panel: nothing without signing in, and only the listed ones for each role', async () => {
+			const { adminRouter } = await import('../src/routes/admin.routes.js');
+			interface Layer {
+				route?: { path: string; methods: Record<string, boolean> };
+				handle: { stack?: Layer[] };
+			}
+			const walk = (stack: Layer[]): string[] =>
+				stack.flatMap((l) => (l.route ? Object.keys(l.route.methods).map((m) => `${m.toUpperCase()} ${l.route!.path}`) : l.handle.stack ? walk(l.handle.stack) : []));
+			const routes = walk((adminRouter as unknown as { stack: Layer[] }).stack);
+			assert.ok(routes.length > 60, `${routes.length} routes`);
+
+			// what a waiter may do. A new route that is not here must refuse staff: decide, then add it on purpose.
+			const STAFF = new Set([
+				'GET /me', 'POST /me/password', 'GET /waiter-calls', 'PATCH /waiter-calls/:id', 'GET /waiter-calls/stream',
+				'GET /reservations/counts', 'GET /reservations', 'POST /reservations/manual', 'PATCH /reservations/:id/status', 'GET /tables', 'GET /settings',
+				'POST /upload', 'GET /menu-types', 'GET /categories', 'POST /categories', 'PATCH /categories/:id', 'DELETE /categories/:id',
+				'GET /addons', 'POST /addons', 'PATCH /addons/:id', 'DELETE /addons/:id', 'GET /products', 'POST /products', 'PATCH /products/:id', 'DELETE /products/:id',
+				'GET /reviews', 'PATCH /reviews/:id', 'DELETE /reviews/:id',
+				'GET /tag-groups', 'PUT /products/:id/tags', 'POST /products/tags/bulk', 'PUT /categories/:id/tags', 'PUT /categories/:id/kind', 'GET /tags/coverage',
+			]);
+			const DEVELOPER_ONLY = ['POST /tables', 'DELETE /tables/:id', 'POST /table-connections', 'DELETE /table-connections/:id'];
+			for (const listed of [...STAFF, ...DEVELOPER_ONLY]) assert.ok(routes.includes(listed), `${listed} is listed here but does not exist`);
+
+			const guest = await customer('09357770001');
+			const status = async (c: Client, route: string) => {
+				const [method, path] = route.split(' ');
+				const url = `/api/admin${path.replace(/:\w+/g, '0')}`;
+				const body = {};
+				const res = method === 'GET' ? c.get(url) : method === 'DELETE' ? c.del(url) : c[method.toLowerCase() as 'post' | 'put' | 'patch'](url, body);
+				return (await res).status;
+			};
+			for (const route of routes) {
+				assert.equal(await status(client(), route), 401, `${route} without signing in`);
+				assert.equal(await status(guest, route), 401, `${route} as a customer`);
+				if (!STAFF.has(route)) assert.equal(await status(staff, route), 403, `${route} as staff`);
+			}
+			for (const route of DEVELOPER_ONLY) assert.equal(await status(manager, route), 403, `${route} as the café's manager`);
+		});
+
+		test('one kind of session never works as another', async () => {
+			const guest = await customer('09357770001');
+			const userToken = guest.jar.get('userToken')!;
+			const adminToken = staff.jar.get('adminToken')!;
+			const device = staff.jar.get('adminDevice');
+			assert.ok(device, 'the browser is remembered');
+			for (const token of [userToken, device, 'x', `${adminToken.split('.').slice(0, 2).join('.')}.`]) {
+				const c = client();
+				c.jar.set('adminToken', token);
+				assert.equal((await c.get('/api/admin/me')).status, 401);
+				assert.equal((await c.get('/admin/table-qr')).status, 302);
+			}
+			for (const token of [adminToken, device]) {
+				const c = client();
+				c.jar.set('userToken', token);
+				c.jar.set('guestToken', token);
+				assert.equal((await c.get('/api/me')).json.user, null);
+				assert.equal((await c.get('/api/reservations/profile/list')).status, 401);
+			}
+			// signed with no key at all («alg: none»)
+			const [, payload] = adminToken.split('.');
+			const c = client();
+			c.jar.set('adminToken', `${Buffer.from('{"alg":"none","typ":"JWT"}').toString('base64url')}.${payload}.`);
+			assert.equal((await c.get('/api/admin/me')).status, 401);
+		});
+
+		test('signing out of the panel ends that session everywhere, and only that one', async () => {
+			const counter = await login('sec-staff', 'Night-Tea-42');
+			const phone = await login('sec-staff', 'Night-Tea-42');
+			const stolen = copyOf(phone);
+			assert.equal((await stolen.get('/api/admin/me')).status, 200);
+			assert.equal((await phone.post('/api/admin/logout')).status, 200);
+			assert.equal((await stolen.get('/api/admin/me')).status, 401, 'a copy of the cookie is worth nothing now');
+			assert.equal((await stolen.get('/admin/table-qr')).status, 302);
+			assert.equal((await counter.get('/api/admin/me')).status, 200, 'the other device stays signed in');
+			assert.equal((await phone.post('/api/admin/logout')).status, 200, 'twice is fine');
+			assert.equal((await phone.post('/api/admin/login', { username: 'sec-staff', password: 'Night-Tea-42' })).status, 200);
+			assert.equal((await phone.get('/api/admin/me')).status, 200, 'signing in again works at once');
+		});
+
+		test('a deactivated or signed-out admin’s live line ends', async () => {
+			const { notifyCallsChanged } = await import('../src/services/waiter-call.service.js');
+			const open = async (c: Client) => (await fetch(`${base}/api/admin/waiter-calls/stream`, { headers: { cookie: cookieOf(c) }, signal: AbortSignal.timeout(5000) })).body!.getReader();
+			for (const end of [
+				(c: Client) => c.post('/api/admin/logout'),
+				() => dev.patch(`/api/admin/admins/${staffId}`, { isActive: false }),
+			]) {
+				const c = await login('sec-staff', 'Night-Tea-42');
+				const line = await open(c);
+				assert.equal((await end(c)).status, 200);
+				const all = until(line);
+				notifyCallsChanged();
+				assert.doesNotMatch(await all, /event: changed/, 'the line ended without a word');
+			}
+			assert.equal((await dev.patch(`/api/admin/admins/${staffId}`, { isActive: true })).status, 200);
+			staff = await login('sec-staff', 'Night-Tea-42');
+		});
+
+		test('two developers can not remove each other at the same moment', async () => {
+			for (let round = 0; round < 5; round++) {
+				const username = `sec-dev-${round}`;
+				const id = (await dev.post('/api/admin/admins', { username, name: 'Dev 2', role: 'DEVELOPER', password: 'Night-Tea-42' })).json.admin.id;
+				const other = await login(username, 'Night-Tea-42');
+				const me = (await dev.get('/api/admin/me')).json.admin.id;
+				const results = await Promise.all([
+					dev.patch(`/api/admin/admins/${id}`, { isActive: false }),
+					round % 2 ? other.del(`/api/admin/admins/${me}`) : other.patch(`/api/admin/admins/${me}`, { role: 'MAIN' }),
+				]);
+				assert.ok(results.every((r) => [200, 400, 401, 404, 409].includes(r.status)), results.map((r) => r.text).join());
+				assert.ok((await prisma.adminUser.count({ where: { role: 'DEVELOPER', isActive: true } })) >= 1, `round ${round}: one developer is left`);
+				// whoever is left puts things back
+				if (!(await prisma.adminUser.findUnique({ where: { username: 'dev' } }))) {
+					const { passwordHash } = (await prisma.adminUser.findUnique({ where: { username } }))!;
+					await prisma.adminUser.create({ data: { username: 'dev', name: 'Dev', role: 'DEVELOPER', passwordHash } });
+					const bcrypt = (await import('bcryptjs')).default;
+					await prisma.adminUser.update({ where: { username: 'dev' }, data: { passwordHash: await bcrypt.hash('DevPass123', 10) } });
+				}
+				await prisma.adminUser.update({ where: { username: 'dev' }, data: { role: 'DEVELOPER', isActive: true } });
+				await prisma.adminUser.delete({ where: { id } }).catch(() => {});
+				dev = await login('dev', 'DevPass123');
+			}
+			const me = (await dev.get('/api/admin/me')).json.admin.id;
+			assert.equal((await manager.del(`/api/admin/admins/${me}`)).status, 403);
+		});
+
+		test('easy passwords are refused wherever a password is set', async () => {
+			for (const password of ['12345678', '۱۲۳۴۵۶۷۸', 'aaaaaaaa', 'Password123', 'sec-weak1234']) {
+				assert.equal((await dev.post('/api/admin/admins', { username: 'sec-weak', name: 'x', role: 'SECONDARY', password })).status, 400, password);
+				assert.equal((await dev.patch(`/api/admin/admins/${staffId}`, { username: 'sec-weak', password })).status, 400, password);
+			}
+			assert.equal((await staff.post('/api/admin/me/password', { currentPassword: 'Night-Tea-42', newPassword: 'sec-staff1' })).status, 400);
+			assert.equal((await staff.get('/api/admin/me')).json.admin.username, 'sec-staff', 'nothing was changed by the refused ones');
+		});
+
+		test('SMS codes asked for at the same moment: one is sent', async () => {
+			const phone = '09357770002';
+			const answers = await Promise.all(Array.from({ length: 8 }, () => client().post('/api/otp/send', { phone, purpose: 'LOGIN' })));
+			assert.deepEqual(answers.map((a) => a.status).sort(), [200, 429, 429, 429, 429, 429, 429, 429]);
+			assert.equal(smsLog.filter((line) => line.includes(phone)).length, 1);
+		});
+
+		test('a forgotten name or a mistyped tracking code does not cost the SMS code; a used one is spent', async () => {
+			const phone = '09357770003';
+			const c = client();
+			await c.post('/api/otp/send', { phone, purpose: 'LOGIN' });
+			const code = lastOtp(phone);
+			assert.equal((await c.post('/api/otp/verify', { phone, code, purpose: 'LOGIN' })).status, 400, 'a new account needs a name');
+			// two right answers at the same moment: one signs in
+			const both = await Promise.all([1, 2].map(() => client().post('/api/otp/verify', { phone, code, purpose: 'LOGIN', name: 'سارا' })));
+			assert.deepEqual(both.map((r) => r.status).sort(), [200, 400]);
+			assert.equal((await c.post('/api/otp/verify', { phone, code, purpose: 'LOGIN', name: 'سارا' })).status, 400, 'used');
+
+			await c.post('/api/otp/send', { phone, purpose: 'GUEST_ACCESS' });
+			const guestCode = lastOtp(phone);
+			for (let i = 0; i < 5; i++) {
+				assert.equal((await c.post('/api/otp/verify', { phone, code: guestCode, purpose: 'GUEST_ACCESS', trackingCode: `RSV-${i}` })).status, 404);
+			}
+			assert.equal((await c.post('/api/otp/verify', { phone, code: guestCode, purpose: 'GUEST_ACCESS', trackingCode: 'RSV-6' })).status, 400, 'still five tries at most');
+		});
+
+		test('a deactivated customer can not sign in or change anything', async () => {
+			const phone = '09357770004';
+			const c = await customer(phone, 'قبلی');
+			await prisma.user.update({ where: { phone }, data: { isActive: false } });
+			assert.equal((await c.get('/api/me')).json.user, null, 'the open session ends');
+			await prisma.otpCode.deleteMany({ where: { phone } });
+			const again = client();
+			await again.post('/api/otp/send', { phone, purpose: 'LOGIN' });
+			assert.equal((await again.post('/api/otp/verify', { phone, code: lastOtp(phone), purpose: 'LOGIN', name: 'تازه' })).status, 403);
+			assert.equal(again.jar.get('userToken'), undefined);
+			assert.equal((await prisma.user.findUnique({ where: { phone } }))?.name, 'قبلی');
+		});
+
+		test('a booking is only for its owner, and a guest’s access ends when they sign out', async () => {
+			const phone = '09357770005';
+			const made = await dev.post('/api/admin/reservations/manual', {
+				tableIds: [tables.a.id], date: tehranDate(6), startTime: '12:00', durationMinutes: 60, guestCount: 2, customerName: 'مهمان', customerPhone: phone,
+			});
+			assert.equal(made.status, 201, made.text);
+			const { id, trackingCode } = made.json.reservation;
+			const stranger = await customer('09357770001');
+			const everyWay = async (c: Client) => [
+				(await c.get(`/api/reservations/${id}`)).status,
+				(await c.post(`/api/reservations/${id}/cancel`, {})).status,
+				(await c.post(`/api/payments/${id}/request`, {})).status,
+			];
+			assert.deepEqual(await everyWay(client()), [403, 403, 403]);
+			assert.deepEqual(await everyWay(stranger), [403, 403, 403]);
+			assert.ok(!(await stranger.get('/api/reservations/profile/list')).json.reservations.some((r: { id: string }) => r.id === id));
+
+			const guest = client();
+			await guest.post('/api/otp/send', { phone, purpose: 'GUEST_ACCESS' });
+			assert.equal((await guest.post('/api/otp/verify', { phone, code: lastOtp(phone), purpose: 'GUEST_ACCESS', trackingCode })).status, 200);
+			const stolen = copyOf(guest);
+			assert.equal((await stolen.get(`/api/reservations/${id}`)).status, 200);
+			await guest.post('/api/logout');
+			assert.deepEqual(await everyWay(stolen), [403, 403, 403]);
+		});
+
+		test('personal answers are never kept by a browser or a cache', async () => {
+			const guest = await customer('09357770001');
+			for (const [c, url] of [[dev, '/api/admin/users'], [dev, '/api/admin/me'], [guest, '/api/me'], [guest, '/api/reservations/profile/list'], [client(), '/api/reservations/x']] as const) {
+				assert.equal((await c.get(url)).headers.get('cache-control'), 'no-store', url);
+			}
+			const users = (await dev.get('/api/admin/users')).json.users;
+			assert.ok(users.length && users.every((u: object) => !('tokenVersion' in u)));
+		});
+
+		test('wrong passwords from strangers do not lock the owner out of their own browser', async () => {
+			const { app } = await import('../src/app.js');
+			const from = async (ip: string, password: string, cookie = '', username = 'sec-main') =>
+				(
+					await fetch(`${base}/api/admin/login`, {
+						method: 'POST',
+						headers: { 'content-type': 'application/json', 'x-forwarded-for': ip, cookie },
+						body: JSON.stringify({ username, password }),
+					})
+				).status;
+			const device = `adminDevice=${manager.jar.get('adminDevice')}`;
+			process.env.TEST_RATE_LIMITS = '1';
+			app.set('trust proxy', 1);
+			try {
+				for (let i = 0; i < 10; i++) assert.equal(await from(`10.0.0.${i}`, 'wrong-guess'), 401);
+				assert.equal(await from('10.0.1.1', 'Night-Tea-42'), 429, 'the account is closed to browsers it does not know');
+				assert.equal(await from('10.0.1.2', 'Night-Tea-42', device), 200, 'the owner’s browser still gets in');
+				// a known browser has its own limit, not a free pass
+				for (let i = 0; i < 10; i++) assert.equal(await from(`10.0.2.${i}`, 'wrong-guess', device), 401);
+				assert.equal(await from('10.0.3.1', 'Night-Tea-42', device), 429);
+				// one IPv6 visitor who changes address on every try is still one visitor
+				const v6 = [];
+				for (let i = 0; i < 9; i++) v6.push(await from(`2001:db8:1:2::${i}`, 'x', '', `nobody-${i}`));
+				assert.deepEqual(v6, [...Array(8).fill(401), 429]);
+				const sms = [];
+				for (let i = 0; i < 11; i++) {
+					const res = await fetch(`${base}/api/otp/send`, {
+						method: 'POST',
+						headers: { 'content-type': 'application/json', 'x-forwarded-for': `2001:db8:9:9::${i}` },
+						body: JSON.stringify({ phone: `0935666000${i % 10}`, purpose: i === 10 ? 'GUEST_ACCESS' : 'LOGIN' }),
+					});
+					sms.push(res.status);
+				}
+				assert.deepEqual(sms, [...Array(10).fill(200), 429]);
+			} finally {
+				delete process.env.TEST_RATE_LIMITS;
+				app.set('trust proxy', false);
+			}
+		});
+	});
+
+	describe('attacks from outside (security)', () => {
+		const send = (path: string, { headers = {}, body = '{}', method = 'POST' }: { headers?: Record<string, string>; body?: string | FormData; method?: string } = {}) =>
+			fetch(base + path, { method, headers: { ...(typeof body === 'string' ? { 'content-type': 'application/json' } : {}), ...headers }, body });
+		const asDev = () => ({ cookie: [...dev.jar].map(([k, v]) => `${k}=${v}`).join('; ') });
+		interface Layer {
+			route?: { path: string; methods: Record<string, boolean> };
+			handle: { stack?: Layer[] };
+		}
+		const walk = (stack: Layer[], prefix: string): [string, string][] =>
+			stack.flatMap((l) => (l.route ? Object.keys(l.route.methods).map((m): [string, string] => [m.toUpperCase(), prefix + l.route!.path]) : l.handle.stack ? walk(l.handle.stack, prefix) : []));
+
+		test('another website can not send anything with a visitor’s browser', async () => {
+			const review = JSON.stringify({ text: 'از سایت دیگر' });
+			const refusals: Record<string, string>[] = [
+				{ 'sec-fetch-site': 'cross-site' },
+				{ 'sec-fetch-site': 'same-site' },
+				{ origin: 'https://evil.example' },
+				{ origin: 'null' },
+				{ origin: `${base}.evil.example` },
+			];
+			for (const headers of refusals) {
+				for (const path of ['/api/reviews', '/api/otp/send', '/api/admin/login', '/api/logout']) assert.equal((await send(path, { headers, body: review })).status, 403, `${path} ${JSON.stringify(headers)}`);
+				const form = new FormData();
+				form.append('image', await jpegFile(), 'photo.jpg');
+				assert.equal((await send('/api/admin/upload', { headers: { ...headers, ...asDev() }, body: form })).status, 403);
+				assert.equal((await send('/api/admin/settings', { method: 'PATCH', headers: { ...headers, ...asDev() } })).status, 403);
+			}
+			assert.equal(await prisma.review.count({ where: { text: 'از سایت دیگر' } }), 0);
+			// the site itself, the address of APP_URL behind a proxy that hides it, and what is not a browser
+			const { config } = await import('../src/config.js');
+			for (const headers of [{ 'sec-fetch-site': 'same-origin' }, { origin: base }, { origin: new URL(config.appUrl).origin }, {}] as Record<string, string>[]) {
+				assert.equal((await send('/api/admin/settings', { method: 'PATCH', headers: { ...headers, ...asDev() } })).status, 200, JSON.stringify(headers));
+			}
+			// links from other sites and the way back from the payment page still work
+			for (const path of ['/', '/menu', '/api/payments/callback?Authority=x&Status=OK']) {
+				const res = await fetch(base + path, { headers: { 'sec-fetch-site': 'cross-site' }, redirect: 'manual' });
+				assert.ok(res.status < 400, `${path} ${res.status}`);
+			}
+		});
+
+		test('broken input is refused on every route, never an internal error', async () => {
+			const routers = [
+				['../src/routes/auth.routes.js', 'authRouter', '/api'],
+				['../src/routes/public.routes.js', 'publicRouter', '/api'],
+				['../src/routes/menu.routes.js', 'menuRouter', '/api'],
+				['../src/routes/recommender.routes.js', 'recommenderRouter', '/api'],
+				['../src/routes/games.routes.js', 'gamesRouter', '/api'],
+				['../src/routes/reservation.routes.js', 'reservationRouter', '/api/reservations'],
+				['../src/routes/payment.routes.js', 'paymentRouter', '/api/payments'],
+				['../src/routes/table-call.routes.js', 'tableCallRouter', ''],
+				['../src/routes/admin.routes.js', 'adminRouter', '/api/admin'],
+			];
+			const routes = (await Promise.all(routers.map(async ([file, name, prefix]) => walk((await import(file))[name].stack, prefix)))).flat();
+			assert.ok(routes.length > 90);
+			const guest = await customer('09357770001');
+			const cookie = [asDev().cookie, `userToken=${guest.jar.get('userToken')}`].join('; ');
+			const failed: string[] = [];
+			const go = async (method: string, path: string, body?: string) => {
+				const res = await fetch(base + path, { method, redirect: 'manual', headers: { cookie, 'content-type': 'application/json' }, body: method === 'GET' ? undefined : body });
+				if (res.status >= 500) failed.push(`${method} ${path} ${body?.slice(0, 80) ?? ''} → ${(await res.text()).slice(0, 200)}`);
+				else await res.arrayBuffer();
+			};
+			const fields = 'name text phone username password code title price categoryId menuTypeId image ids status notes date startTime customerName tableIds addOnIds tags'.split(' ');
+			for (const [method, route] of routes) {
+				if (/stream|logout|me\/password/.test(route)) continue;
+				for (const id of ['0', '%00', '%F0%9F', '99999999999999999999', '1e30', '-1', '__proto__']) await go(method, route.replace(/:\w+/g, id), '{}');
+				const plain = route.replace(/:\w+/g, '2147483647');
+				if (method === 'GET') {
+					for (const query of ['limit=1e30', 'limit=1.5&offset=1.5', 'offset=1e30', 'page=1e30', 'page=99999999999', 'categoryId=1e30', 'categoryId[x]=1', 'date=%00', 'from=2026-02-31', 'q=%00', 'Authority=%00&Status=OK']) await go(method, `${plain}?${query}`);
+				} else if (method !== 'DELETE') {
+					for (const value of ['"a\\u0000b"', '"\\ud800"', '1e30', '{"not":null}', '[1e30]', '["\\u0000"]', '[[]]', 'null']) await go(method, plain, `{${fields.map((field) => `"${field}":${value}`).join()}}`);
+					for (const body of ['[]', '{', '"x"', `${'['.repeat(12_000)}${']'.repeat(12_000)}`]) await go(method, plain, body);
+				}
+			}
+			assert.deepEqual(failed, []);
+			// one bad field in an otherwise right form
+			for (const text of ['a\u0000b', 'a\ud800b']) {
+				assert.equal((await client().post('/api/reviews', { text })).status, 400);
+				assert.equal((await guest.patch('/api/me', { name: text })).status, 400);
+				assert.equal((await dev.post('/api/admin/addons', { name: text, price: 1000 })).status, 400);
+			}
+			// half-spaces, emoji and right-to-left text are ordinary here
+			assert.equal((await client().post('/api/reviews', { name: 'نیلوفر', text: 'خیلی‌خوب بود ☕️👨‍👩‍👧 100%' })).status, 201);
+		});
+
+		test('a broken body is not written to the log (it can hold a password)', async () => {
+			const lines: unknown[] = [];
+			const real = console.error;
+			console.error = (...args: unknown[]) => lines.push(...args);
+			try {
+				const res = await send('/api/admin/login', { body: '{"username":"dev","password":"my-secret-pass"' });
+				assert.equal(res.status, 400);
+				assert.doesNotMatch(await res.text(), /my-secret/);
+			} finally {
+				console.error = real;
+			}
+			assert.deepEqual(lines, []);
+		});
+
+		test('a visitor can not send much; the panel can', async () => {
+			const big = await send('/api/reviews', { body: JSON.stringify({ text: 'x'.repeat(40_000) }) });
+			assert.equal(big.status, 413);
+			assert.match(await big.text(), /حجم/);
+			assert.notEqual((await send('/api/admin/game-decks', { headers: asDev(), body: JSON.stringify({ x: 'x'.repeat(200_000) }) })).status, 413);
+		});
+
+		test('what a visitor writes is text everywhere, never code', async () => {
+			const attack = `</script><script>alert(1)</script><img src=x onerror=alert(1)>`;
+			const row = await prisma.review.create({ data: { name: attack.slice(0, 40), text: attack, visible: true } });
+			const category = await prisma.category.create({ data: { name: attack, menuTypeId: cafeTypeId } });
+			const product = await prisma.product.create({ data: { name: attack, description: attack, price: 1000, categoryId: category.id } });
+			try {
+				for (const path of ['/feedback', '/menu', '/', '/menu?x=%3Cscript%3Ealert(1)%3C/script%3E', '/no-page-%3Cscript%3E']) {
+					const res = await fetch(base + path);
+					const html = await res.text();
+					assert.ok(!html.includes('<script>alert'), path);
+					assert.ok(!html.includes('<img src=x'), path);
+					const policy = res.headers.get('content-security-policy') ?? '';
+					assert.match(policy, /script-src 'self'(;|$)/, 'no inline scripts');
+					assert.match(policy, /frame-ancestors 'none'/);
+					assert.match(policy, /object-src 'none'/);
+					assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+					assert.match(res.headers.get('permissions-policy') ?? '', /camera=\(\)/);
+				}
+				for (const path of ['/llms.txt', '/sitemap.xml']) {
+					const res = await fetch(base + path);
+					assert.match(res.headers.get('content-type') ?? '', path === '/llms.txt' ? /text\/plain/ : /xml/);
+				}
+				assert.ok(!(await (await fetch(`${base}/sitemap.xml`)).text()).includes('<script'));
+			} finally {
+				await prisma.review.delete({ where: { id: row.id } });
+				await prisma.product.delete({ where: { id: product.id } });
+				await prisma.category.delete({ where: { id: category.id } });
+			}
+		});
+
+		test('uploads: only real photos of a sane size, and nothing beside them', async () => {
+			const count = uploadedFiles().length;
+			const upload = async (bytes: Uint8Array | string, type = 'image/png', extra?: [string, string]) => {
+				const form = new FormData();
+				if (extra) form.append(...extra);
+				form.append('image', new Blob([typeof bytes === 'string' ? bytes : new Uint8Array(bytes)], { type }), '../../evil.php');
+				return send('/api/admin/upload', { headers: asDev(), body: form });
+			};
+			const svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>';
+			assert.equal((await upload(svg, 'image/svg+xml')).status, 400);
+			assert.equal((await upload(svg)).status, 400, 'called a png');
+			assert.equal((await upload('GIF89a<script>alert(1)</script>', 'image/gif')).status, 400);
+			// a few KB that unpack into 100 megapixels; and an animation whose frames add up to that
+			const huge = await sharp({ create: { width: 10_000, height: 10_000, channels: 3, background: '#000' } }).png().toBuffer();
+			assert.ok(huge.length < 1_000_000);
+			assert.equal((await upload(huge)).status, 400);
+			const [side, pages] = [1000, 80];
+			const film = Buffer.alloc(side * side * 3 * pages);
+			for (let i = 0; i < pages; i++) film.fill(255, (i * side + i * 9) * side * 3, (i * side + (i + 1) * 9) * side * 3);
+			const animation = await sharp(film, { limitInputPixels: false, raw: { width: side, height: side * pages, channels: 3, pageHeight: side } }).gif().toBuffer();
+			assert.equal((await sharp(animation, { animated: true, limitInputPixels: false }).metadata()).pages, pages);
+			assert.equal((await upload(animation, 'image/gif')).status, 400);
+			const photo = new Uint8Array(await (await jpegFile(200, 200)).arrayBuffer());
+			assert.equal((await upload(photo, 'image/jpeg', ['name', 'x'.repeat(1000)])).status, 400, 'an extra field');
+			assert.equal(uploadedFiles().length, count, 'nothing was kept');
+			// several at once still all work, and the sent name is never used
+			const saved = await Promise.all([1, 2, 3].map(async () => JSON.parse(await (await upload(photo, 'image/jpeg')).text()) as { filename: string }));
+			for (const { filename } of saved) assert.match(filename, /^temp-\d+-\d+\.webp$/);
+			for (const path of ['/uploads/products/..%2f..%2f.env', '/uploads/thumbs/..%2f..%2fpackage.json', '/uploads/products/%2e%2e/%2e%2e/package.json', '/.env', '/..%2f.env', '/package.json']) {
+				assert.equal((await fetch(base + path)).status, 404, path);
+			}
+		});
+
+		test('reviews: a second tap is one review, and the waiting list has an end', async () => {
+			const { REVIEWS_WAITING_MAX } = await import('../src/routes/menu.routes.js');
+			const c = client();
+			const first = await c.post('/api/reviews', { name: 'دو بار', text: 'یک نظر' });
+			const second = await c.post('/api/reviews', { name: 'دو بار', text: 'یک نظر' });
+			assert.deepEqual([first.status, second.status], [201, 201]);
+			assert.equal(first.json.id, second.json.id);
+			assert.notEqual((await c.post('/api/reviews', { name: 'یک نفر دیگر', text: 'یک نظر' })).json.id, first.json.id);
+			await prisma.review.createMany({ data: Array.from({ length: REVIEWS_WAITING_MAX }, (_, i) => ({ name: 'flood', text: `${i}`, visible: false })) });
+			assert.equal((await c.post('/api/reviews', { text: 'جا نیست' })).status, 429);
+			await prisma.review.deleteMany({ where: { name: 'flood' } });
+			assert.equal((await c.post('/api/reviews', { text: 'حالا جا هست' })).status, 201);
+		});
+
+		test('a flood of pages: a ceiling for one address, for the statistics too', async () => {
+			const { app } = await import('../src/app.js');
+			const { VISITORS_PER_ADDRESS } = await import('../src/middleware/site-visit.js');
+			const visit = (ip: string, agent: string, path = '/') => fetch(base + path, { headers: { 'x-forwarded-for': ip, 'user-agent': agent } }).then(async (res) => (await res.arrayBuffer(), res.status));
+			const visitors = () => prisma.siteVisit.count();
+			app.set('trust proxy', 1);
+			try {
+				const before = await visitors();
+				await Promise.all([visit('10.9.0.2', 'same'), visit('10.9.0.2', 'same', '/menu'), visit('10.9.0.2', 'other')]);
+				for (let i = 0; i < VISITORS_PER_ADDRESS + 50; i += 25) await Promise.all(Array.from({ length: 25 }, (_, n) => visit('10.9.0.1', `made up ${i + n}`)));
+				await new Promise((resolve) => setTimeout(resolve, 300));
+				assert.equal((await visitors()) - before, VISITORS_PER_ADDRESS + 2);
+
+				process.env.TEST_RATE_LIMITS = '1';
+				const answers: number[] = [];
+				for (let i = 0; i < 620; i += 20) answers.push(...(await Promise.all(Array.from({ length: 20 }, () => visit('10.9.0.3', 'x', '/menu')))));
+				assert.equal(answers.filter((status) => status === 200).length, 600);
+				assert.equal(answers.filter((status) => status === 429).length, 20);
+				assert.equal(await visit('10.9.0.4', 'x', '/menu'), 200, 'everyone else goes on');
+				assert.notEqual(await visit('10.9.0.3', 'x', '/images/hero.webp'), 429, 'files are not counted');
+			} finally {
+				delete process.env.TEST_RATE_LIMITS;
+				app.set('trust proxy', false);
+			}
+			// an address made to keep the server busy
+			const { findPage } = await import('../src/web/pages.js');
+			const started = performance.now();
+			for (let i = 0; i < 20; i++) assert.equal(findPage(`${'/'.repeat(15_000)}x`), undefined);
+			assert.ok(performance.now() - started < 200);
+			assert.equal(findPage('/menu///')?.path, '/menu');
+			assert.equal(findPage('///')?.path, '/');
+		});
+
+		test('the waiter is called once, however many requests come at the same moment', async () => {
+			const { createCall, replaceAllCodes, tablesWithCodes } = await import('../src/services/waiter-call.service.js');
+			const [table] = await tablesWithCodes();
+			await prisma.waiterCall.deleteMany({ where: { tableId: table.id } });
+			const hours = await prisma.workingHour.findMany();
+			await prisma.workingHour.updateMany({ data: { opensAt: '00:00', closesAt: '24:00', isClosed: false } });
+			try {
+				const results = await Promise.all(Array.from({ length: 10 }, () => createCall(table.id, 'WAITER')));
+				assert.ok(results.every((r) => r.ok));
+				assert.equal(await prisma.waiterCall.count({ where: { tableId: table.id } }), 1);
+			} finally {
+				await prisma.waiterCall.deleteMany({ where: { tableId: table.id } });
+				for (const { dayOfWeek, opensAt, closesAt, isClosed } of hours) await prisma.workingHour.update({ where: { dayOfWeek }, data: { opensAt, closesAt, isClosed } });
+			}
+			// and two presses of «کد تازه» at once both work
+			const counts = await Promise.all([replaceAllCodes(), replaceAllCodes(), replaceAllCodes()]);
+			assert.equal(await prisma.tableCallCode.count(), counts[0]);
+		});
+	});
+
+	describe('money and bookings (security)', () => {
+		let day = 0;
+		/** A free afternoon of its own for each booking here: the tables by day and hour. */
+		const slot = () => {
+			const n = day++;
+			return { date: tehranDate(3 + (n % 10)), startTime: `${String(9 + 3 * Math.floor(n / 10)).padStart(2, '0')}:00`, durationMinutes: 60 };
+		};
+		let number = 0;
+		const newCustomer = () => customer(`09367${String(++number).padStart(6, '0')}`);
+		const hold = async (c: Client, when = slot(), extra: object = {}) => {
+			const res = await c.post('/api/reservations/hold', { tableIds: [tables.b.id], ...when, guestCount: 2, customerName: 'پول', ...extra });
+			assert.equal(res.status, 201, res.text);
+			return res.json.reservation as { id: string; totalAmount: number; customerPhone: string; trackingCode: string };
+		};
+		const toGateway = async (c: Client, id: string): Promise<string> => {
+			const res = await c.post(`/api/payments/${id}/request`);
+			assert.equal(res.status, 200, res.text);
+			return res.json.paymentUrl.split('/').pop();
+		};
+		const back = async (authority: string, status = 'OK') => (await client().get(`/api/payments/callback?Authority=${authority}&Status=${status}`)).headers.get('location') ?? '';
+		const now = async (id: string) => (await prisma.reservation.findUnique({ where: { id }, include: { payments: { orderBy: { createdAt: 'asc' } }, invoice: true } }))!;
+		const sms = (phone: string, type: string) => smsLog.filter((line) => line.includes(phone) && line.includes(`[${type}]`)).length;
+		const notPaid = { data: [], errors: { code: -51, message: 'Session is not valid, session is not active paid try.' } };
+		const later = async () => (await import('../src/services/payment.service.js')).reconcilePayments(new Date(Date.now() + 10 * 60_000));
+
+		before(async () => {
+			await prisma.reservation.deleteMany({});
+			await prisma.closure.deleteMany({});
+			await prisma.workingHour.updateMany({ data: { opensAt: '09:00', closesAt: '21:00', isClosed: false } });
+		});
+
+		test('the price is the café’s, whatever the browser sends, and the gateway is asked and checked with that same price', async () => {
+			const c = await newCustomer();
+			const r = await hold(c, slot(), { totalAmount: 1, pricePerGuest: 1, paidAmount: 999999, status: 'CONFIRMED', decorationAmount: -100000, amount: 1, source: 'ADMIN_MANUAL' });
+			assert.equal(r.totalAmount, 200000);
+			assert.equal((await now(r.id)).status, 'HOLD');
+			gateway.calls.length = 0;
+			const authority = (await c.post(`/api/payments/${r.id}/request`, { amount: 1 })).json.paymentUrl.split('/').pop();
+			await back(`${authority}&amount=1`);
+			assert.deepEqual(gateway.calls.map((x) => [x.url, x.amount, x.currency]), [['request.json', 200000, 'IRT'], ['verify.json', 200000, 'IRT']]);
+			for (const guestCount of [0, -2, 1.5, '2; drop', 51]) assert.equal((await c.post('/api/reservations/hold', { tableIds: [tables.b.id], ...slot(), guestCount, customerName: 'x' })).status, 400);
+			// a price typed with a few zeros too many: a clear answer, not an internal error
+			await dev.patch('/api/admin/settings', { pricePerGuest: 100000000 });
+			await prisma.cafeTable.update({ where: { id: tables.b.id }, data: { maxGuests: 50 } });
+			try {
+				assert.equal((await c.post('/api/reservations/hold', { tableIds: [tables.b.id], ...slot(), guestCount: 40, customerName: 'x' })).status, 400);
+			} finally {
+				await dev.patch('/api/admin/settings', { pricePerGuest: 100000 });
+				await prisma.cafeTable.update({ where: { id: tables.b.id }, data: { maxGuests: 4 } });
+			}
+		});
+
+		test('writing «paid» in the address confirms nothing', async () => {
+			const c = await newCustomer();
+			const r = await hold(c);
+			const authority = await toGateway(c, r.id);
+			gateway.answers.set(`verify.json ${authority}`, notPaid);
+			assert.match(await back(authority), /result=fail/);
+			for (const fake of ['', 'x', `${authority}x`, r.id]) assert.match(await back(fake), /result=fail/);
+			await c.get(`/reserve/payment?id=${r.id}&result=success`);
+			const after = await now(r.id);
+			assert.equal(after.status, 'HOLD');
+			assert.equal(after.paidAmount, 0);
+			assert.equal(after.invoice, null);
+			// the same page paid after all
+			gateway.answers.delete(`verify.json ${authority}`);
+			assert.match(await back(authority), /result=success/);
+		});
+
+		test('one table, one hour, many customers at the same moment: one gets it', async () => {
+			for (let round = 0; round < 3; round++) {
+				const when = slot();
+				const customers = [];
+				for (let i = 0; i < 8; i++) customers.push(await newCustomer());
+				const answers = await Promise.all(customers.map((c) => c.post('/api/reservations/hold', { tableIds: [tables.b.id], ...when, guestCount: 2, customerName: 'هم‌زمان' })));
+				assert.equal(answers.filter((a) => a.status === 201).length, 1, answers.map((a) => a.status).join());
+				assert.ok(answers.every((a) => [201, 400, 409].includes(a.status)), answers.map((a) => a.text).join());
+			}
+			// and one customer in eight tabs keeps one table, not eight
+			const c = await newCustomer();
+			await Promise.all(Array.from({ length: 8 }, () => c.post('/api/reservations/hold', { tableIds: [tables.b.id], ...slot(), guestCount: 2, customerName: 'هشت' })));
+			const me = (await c.get('/api/me')).json.user.id;
+			assert.ok((await prisma.reservation.count({ where: { userId: me, status: 'HOLD' } })) <= 1);
+		});
+
+		test('the way back from the gateway opened five times at once: one booking, one invoice, one SMS', async () => {
+			const c = await newCustomer();
+			const r = await hold(c);
+			const authority = await toGateway(c, r.id);
+			const results = await Promise.all(Array.from({ length: 5 }, () => back(authority)));
+			assert.ok(results.every((x) => /result=(success|review)/.test(x)), results.join());
+			const after = await now(r.id);
+			assert.equal(after.status, 'CONFIRMED');
+			assert.deepEqual(after.payments.map((p) => p.status), ['PAID']);
+			assert.equal(after.refundStatus, 'NONE');
+			assert.ok(after.invoice);
+			assert.equal(sms(r.customerPhone, 'CONFIRMATION'), 1);
+		});
+
+		test('a late payment and someone else’s hold at the same moment never share the table', async () => {
+			for (let round = 0; round < 4; round++) {
+				const when = slot();
+				const [late, other] = [await newCustomer(), await newCustomer()];
+				const r = await hold(late, when);
+				const authority = await toGateway(late, r.id);
+				await prisma.reservation.update({ where: { id: r.id }, data: { status: 'EXPIRED' } });
+				await Promise.all([back(authority), other.post('/api/reservations/hold', { tableIds: [tables.b.id], ...when, guestCount: 2, customerName: 'دیگری' })]);
+				const { status, startAt } = await now(r.id);
+				const others = await prisma.reservation.count({ where: { id: { not: r.id }, startAt, status: { in: ['HOLD', 'CONFIRMED'] }, tables: { some: { tableId: tables.b.id } } } });
+				assert.ok(!(status === 'CONFIRMED' && others), 'both have the table');
+				assert.ok(status === 'CONFIRMED' || status === 'PAYMENT_REVIEW', `the money is never forgotten (${status})`);
+			}
+		});
+
+		test('a booking the café cancelled is not confirmed by a payment, however often its address is opened', async () => {
+			const c = await newCustomer();
+			const r = await hold(c);
+			const authority = await toGateway(c, r.id);
+			assert.equal((await dev.patch(`/api/admin/reservations/${r.id}/status`, { status: 'CANCELLED' })).status, 200);
+			for (let i = 0; i < 3; i++) assert.match(await back(authority), /result=review/);
+			assert.equal((await now(r.id)).status, 'PAYMENT_REVIEW');
+			assert.equal(sms(r.customerPhone, 'CONFIRMATION'), 0);
+			// cancelled again: the money is owed. Another payment that arrives now is owed too, and does not open it again
+			const second = await prisma.payment.create({ data: { reservationId: r.id, amount: 200000, status: 'FAILED', method: 'ZARINPAL', provider: 'zarinpal', authority: `${authority}2` } });
+			await dev.patch(`/api/admin/reservations/${r.id}/status`, { status: 'CANCELLED' });
+			assert.match(await back(second.authority!), /result=duplicate/);
+			const after = await now(r.id);
+			assert.equal(after.status, 'CANCELLED');
+			assert.equal(after.refundStatus, 'PENDING');
+			assert.deepEqual(after.payments.map((p) => p.status), ['REFUND_PENDING', 'REFUND_PENDING']);
+		});
+
+		test('an unpaid address opened again and again sends one SMS, and stops asking the gateway', async () => {
+			const c = await newCustomer();
+			const r = await hold(c);
+			const authority = await toGateway(c, r.id);
+			gateway.answers.set(`verify.json ${authority}`, notPaid);
+			for (let i = 0; i < 6; i++) await back(authority);
+			assert.equal(sms(r.customerPhone, 'NOT_CONFIRMED'), 1);
+			gateway.calls.length = 0;
+			process.env.TEST_RATE_LIMITS = '1';
+			try {
+				for (let i = 0; i < 30; i++) await back(authority);
+			} finally {
+				delete process.env.TEST_RATE_LIMITS;
+			}
+			assert.equal(gateway.calls.length, 20);
+		});
+
+		test('an unclear answer of the gateway is never told as «failed»: it waits for a check', async () => {
+			const unclear: [string, object | string][] = [
+				['too many requests', { data: [], errors: { code: -12, message: 'Too many attempts' } }],
+				['wrong merchant', { data: [], errors: [{ code: -10 }] }],
+				['nothing in it', {}],
+				['an error page', '<html>502</html>'],
+				['no answer', 'down'],
+			];
+			for (const [name, answer] of unclear) {
+				const c = await newCustomer();
+				const r = await hold(c);
+				const authority = await toGateway(c, r.id);
+				gateway.answers.set(`verify.json ${authority}`, answer);
+				assert.match(await back(authority), /result=review/, name);
+				assert.equal((await now(r.id)).status, 'PAYMENT_REVIEW', name);
+				assert.equal(sms(r.customerPhone, 'NOT_CONFIRMED'), 0, name);
+				// the gateway is back: the table is free again if nothing was paid, the booking stands if it was
+				gateway.answers.delete(`verify.json ${authority}`);
+				const paid = name !== 'no answer';
+				gateway.answers.set(`inquiry.json ${authority}`, { data: { code: 100, status: paid ? 'PAID' : 'FAILED' }, errors: [] });
+				await later();
+				const after = await now(r.id);
+				assert.equal(after.status, paid ? 'CONFIRMED' : 'HOLD', name);
+				assert.equal(after.payments[0].status, paid ? 'PAID' : 'FAILED', name);
+			}
+		});
+
+		test('a customer who paid and closed the page: the payment is found and the booking confirmed', async () => {
+			const c = await newCustomer();
+			const r = await hold(c);
+			const authority = await toGateway(c, r.id);
+			await later();
+			assert.equal((await now(r.id)).status, 'HOLD', 'still on the bank’s page: left alone');
+			// the hold ran out meanwhile, as it does
+			const { expireOldHolds } = await import('../src/services/availability.service.js');
+			await prisma.reservation.update({ where: { id: r.id }, data: { holdExpiresAt: new Date(Date.now() - 1000) } });
+			await expireOldHolds();
+			assert.equal((await now(r.id)).payments[0].status, 'FAILED');
+			gateway.answers.set(`inquiry.json ${authority}`, { data: { code: 100, status: 'PAID' }, errors: [] });
+			const rounds = await Promise.all([later(), later()]);
+			await later();
+			const after = await now(r.id);
+			assert.equal(after.status, 'CONFIRMED', rounds.join());
+			assert.equal(after.payments[0].status, 'PAID');
+			assert.ok(after.invoice);
+			assert.equal(sms(r.customerPhone, 'CONFIRMATION'), 1);
+		});
+
+		test('found too late: the table is taken or the hour has passed, so a manager decides', async () => {
+			const when = slot();
+			const [late, other] = [await newCustomer(), await newCustomer()];
+			const r = await hold(late, when);
+			const first = await toGateway(late, r.id);
+			await prisma.reservation.update({ where: { id: r.id }, data: { status: 'EXPIRED' } });
+			const taken = await hold(other, when);
+			const gone = await hold(await newCustomer());
+			const second = await prisma.payment.update({ where: { id: (await now(gone.id)).payments[0].id }, data: { authority: `${first}9` } });
+			await prisma.reservation.update({ where: { id: gone.id }, data: { status: 'EXPIRED', startAt: new Date(Date.now() - 60_000) } });
+			for (const authority of [first, second.authority]) gateway.answers.set(`inquiry.json ${authority}`, { data: { code: 100, status: 'PAID' }, errors: [] });
+			await later();
+			await later();
+			for (const id of [r.id, gone.id]) {
+				const after = await now(id);
+				assert.equal(after.status, 'PAYMENT_REVIEW');
+				assert.equal(after.payments[0].status, 'REVIEW');
+			}
+			assert.equal((await now(taken.id)).status, 'HOLD');
+		});
+
+		test('an abandoned payment is asked about until the gateway says no, then never again', async () => {
+			const c = await newCustomer();
+			const r = await hold(c);
+			const authority = await toGateway(c, r.id);
+			gateway.answers.set(`inquiry.json ${authority}`, { data: { code: 100, status: 'FAILED' }, errors: [] });
+			await later();
+			gateway.calls.length = 0;
+			await later();
+			assert.ok(!gateway.calls.some((x) => x.authority === authority));
+			assert.equal((await now(r.id)).status, 'HOLD', 'the customer may still try again');
+			assert.match(await back(await toGateway(c, r.id)), /result=success/);
+		});
+
+		test('money back: owed once, however many ask at once, and never with a payment still undecided', async () => {
+			const c = await newCustomer();
+			const r = await hold(c);
+			await back(await toGateway(c, r.id));
+			const both = await Promise.all([c.post(`/api/reservations/${r.id}/cancel`, {}), c.post(`/api/reservations/${r.id}/cancel`, {}), dev.patch(`/api/admin/reservations/${r.id}/status`, { status: 'CANCELLED' })]);
+			assert.equal(both.filter((x) => x.status === 200).length, 1, both.map((x) => x.status).join());
+			assert.equal(sms(r.customerPhone, 'CANCELLATION'), 1);
+			assert.equal((await now(r.id)).refundStatus, 'PENDING');
+			const paidBack = await Promise.all([1, 2, 3].map(() => dev.post(`/api/admin/reservations/${r.id}/refund-done`, {})));
+			assert.equal(paidBack.filter((x) => x.status === 200).length, 1);
+			assert.deepEqual((await now(r.id)).payments.map((p) => p.status), ['REFUNDED']);
+
+			await prisma.reservation.update({ where: { id: r.id }, data: { status: 'PAYMENT_REVIEW', refundStatus: 'PENDING' } });
+			await prisma.payment.create({ data: { reservationId: r.id, amount: 200000, status: 'REVIEW', method: 'ZARINPAL', provider: 'zarinpal' } });
+			assert.equal((await dev.post(`/api/admin/reservations/${r.id}/refund-done`, {})).status, 409);
+			assert.ok((await now(r.id)).payments.some((p) => p.status === 'REVIEW'), 'still waiting for a decision');
 		});
 	});
 });

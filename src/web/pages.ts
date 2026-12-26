@@ -57,6 +57,9 @@ export const LEGACY_REDIRECTS: Readonly<Record<string, string>> = {
 
 /** The page served at this URL path (trailing slash ignored), if any. */
 export function findPage(urlPath: string): PageEntry | undefined {
-	const clean = urlPath.length > 1 ? urlPath.replace(/\/+$/, '') : urlPath;
+	// no regular expression: on thousands of slashes with a letter after them, /\/+$/ tries every one of them again
+	let end = urlPath.length;
+	while (end > 1 && urlPath[end - 1] === '/') end--;
+	const clean = urlPath.slice(0, end);
 	return PAGES.find((page) => page.path === clean);
 }

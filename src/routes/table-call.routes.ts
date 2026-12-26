@@ -1,13 +1,12 @@
 import express from 'express';
-import rateLimit from 'express-rate-limit';
 import QRCode from 'qrcode';
 import type { WaiterCallKind } from '@prisma/client';
 import { config } from '../config.js';
 import { BRAND } from '../brand.js';
-import { prisma } from '../lib/prisma.js';
-import { verifyAdminToken } from '../lib/auth.js';
+import { sessionAdmin } from '../middleware/auth.js';
 import { ZONE_FA } from '../zones.js';
 import { CALL_KINDS, cancelCall, createCall, guestView, tableByToken, tablesWithCodes } from '../services/waiter-call.service.js';
+import { limit } from '../lib/rate-limit.js';
 
 // «صدا کردن گارسون», the guest's side: /api/table-call/<token> (the token of the table's QR code).
 //   GET                → the table («میز ۱۲») and the guest's calls, so the site shows the button and their state
@@ -18,8 +17,7 @@ import { CALL_KINDS, cancelCall, createCall, guestView, tableByToken, tablesWith
 export const tableCallRouter = express.Router();
 
 // on top of the per-table cooldown: one address cannot flood the panel from many tables
-const callLimiter = rateLimit({
-	skip: () => config.isTest,
+const callLimiter = limit({
 	windowMs: 10 * 60 * 1000,
 	max: 20,
 	standardHeaders: true,
@@ -75,15 +73,7 @@ export const callUrl = (token: string) => `${config.appUrl.replace(/\/+$/, '')}/
 tableCallRouter.get('/admin/table-qr', async (req, res, next) => {
 	try {
 		// the same check as the admin API, but a page: without a session it goes to the login page
-		let adminId: string | null = null;
-		try {
-			const payload = verifyAdminToken(req.cookies?.adminToken ?? '');
-			const admin = await prisma.adminUser.findUnique({ where: { id: payload.sub } });
-			if (admin?.isActive && (payload.ver ?? 0) === (admin.tokenVersion ?? 0)) adminId = admin.id;
-		} catch {
-			adminId = null;
-		}
-		if (!adminId) return res.redirect(302, '/admin/login');
+		if (!(await sessionAdmin(req.cookies?.adminToken))) return res.redirect(302, '/admin/login');
 
 		const tables = (await tablesWithCodes()).filter((t) => t.isActive && t.callCode);
 		const cards = await Promise.all(

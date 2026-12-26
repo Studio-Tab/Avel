@@ -317,7 +317,7 @@ function Deal({
 	const last = index === players.length - 1;
 	return (
 		<div className="gm-center">
-			<div className="gm-dots" aria-label={`نفر ${fa(index + 1)} از ${fa(players.length)}`}>
+			<div className="gm-dots" role="img" aria-label={`نفر ${fa(index + 1)} از ${fa(players.length)}`}>
 				{players.map((_, i) => (
 					<span key={i} className={i < index ? 'done' : i === index ? 'now' : ''} />
 				))}

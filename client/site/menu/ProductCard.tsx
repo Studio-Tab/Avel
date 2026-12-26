@@ -1,5 +1,5 @@
 import { faNumber } from '../../shared/format';
-import { productImageUrl, type Product } from './api';
+import { productThumbUrl, type Product } from './api';
 import { ImageIcon } from './ImagePlaceholder';
 import { useBump } from './useBump';
 
@@ -15,7 +15,7 @@ interface Props {
 export function ProductCard({ product, index, quantity, onOpen, onIncrease, onDecrease }: Props) {
 	const quantityText = quantity > 0 ? faNumber(quantity) : '';
 	const quantityRef = useBump<HTMLSpanElement>(quantityText);
-	const src = productImageUrl(product.image);
+	const src = productThumbUrl(product.image);
 	const soldOut = product.isAvailable === false;
 
 	return (
@@ -27,7 +27,14 @@ export function ProductCard({ product, index, quantity, onOpen, onIncrease, onDe
 		>
 			<div className="food-pic">
 				{src ? (
-					<img src={src} alt={product.name} loading="lazy" decoding="async" />
+					// the first cards are on screen at once: the browser should not wait with their photos
+					<img
+						src={src}
+						alt={product.name}
+						loading={index < 4 ? 'eager' : 'lazy'}
+						fetchPriority={index < 4 ? 'high' : 'auto'}
+						decoding="async"
+					/>
 				) : (
 					<div className="food-pic--empty">
 						<ImageIcon />
@@ -36,7 +43,7 @@ export function ProductCard({ product, index, quantity, onOpen, onIncrease, onDe
 			</div>
 			<div className="food-info">
 				<div className="food-tag">
-					<h3 className="food-name">{product.name}</h3>
+					<h2 className="food-name">{product.name}</h2>
 					<div className="food-price">{`${faNumber(product.price)} تومان`}</div>
 				</div>
 				<p className="food-description">{product.description}</p>

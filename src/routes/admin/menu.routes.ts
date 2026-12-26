@@ -3,7 +3,7 @@ import multer from 'multer';
 import type { CategoryKind, Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
 import { createHttpError, prismaCode } from '../../lib/http-error.js';
-import { currentAdmin } from '../../lib/request.js';
+import { currentAdmin, parseId } from '../../lib/request.js';
 import { requireRole } from '../../middleware/auth.js';
 import { ROLE_GROUPS } from '../../lib/roles.js';
 import {
@@ -54,11 +54,6 @@ const ADDONS_PER_PRODUCT_MAX = 30;
 
 type InputResult<T> = { ok: true; data: T } | { ok: false; error: string; status?: number };
 
-function parseId(value: unknown): number | null {
-	const id = Number(value);
-	return Number.isInteger(id) && id > 0 ? id : null;
-}
-
 function readPrice(value: unknown): number | null {
 	const n = Number(value);
 	if (value === '' || value === null || value === undefined || !Number.isInteger(n) || n < 0 || n > PRICE_MAX) return null;
@@ -80,7 +75,8 @@ const upload = multer({
 		if (IMAGE_MIMES.has(file.mimetype)) return cb(null, true);
 		cb(createHttpError(400, 'فقط فایل‌های تصویری مجاز است (jpg, png, webp, gif)'));
 	},
-	limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
+	// nothing but the one photo: other fields would only fill the memory
+	limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 0 },
 });
 
 // Every photo is converted to WebP here (at most 1200 px a side, metadata removed); see saveUploadedImage.

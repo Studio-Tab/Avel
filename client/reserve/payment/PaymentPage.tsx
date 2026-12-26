@@ -5,6 +5,7 @@ import { HoldRing } from '../common/HoldRing';
 import { Topbar } from '../../shared/chrome/Topbar';
 import { ReserveFooter } from '../common/ReserveFooter';
 import { endTimeFa, faDateTime, faNumber, tablesText, toman } from '../common/format';
+import { pageSearch } from '../../shared/page-data';
 import type { Reservation } from '../common/types';
 
 type View =
@@ -36,7 +37,7 @@ function Row({ icon, label, value }: { icon: ReactElement; label: string; value:
 export function PaymentPage() {
 	const [view, setView] = useState<View>({ kind: 'skeleton' });
 	const [paying, setPaying] = useState(false);
-	const search = new URLSearchParams(window.location.search);
+	const search = new URLSearchParams(pageSearch());
 	const id = search.get('id');
 	// result فقط یک‌بار مصرف می‌شود؛ وگرنه «تلاش دوباره» بعد از پرداخت ناموفق دوباره همان صفحه‌ی fail را نشان می‌داد
 	const resultParam = useRef(search.get('result'));
@@ -114,7 +115,7 @@ export function PaymentPage() {
 			</Topbar>
 
 			<section className="page-head">
-				<h2>تایید نهایی و پرداخت</h2>
+				<h1>تایید نهایی و پرداخت</h1>
 			</section>
 
 			<section className="card card-pad" id="paymentBox">
@@ -128,7 +129,7 @@ export function PaymentPage() {
 				{view.kind === 'loading' && <div className="notice">در حال بارگذاری…</div>}
 				{view.kind === 'invalid' && (
 					<>
-						<h3>پرداخت</h3>
+						<h2>پرداخت</h2>
 						<div className="notice danger">{view.message}</div>
 						<div className="actions">
 							<a className="primary-btn" href="/reserve">
@@ -140,7 +141,7 @@ export function PaymentPage() {
 				{view.kind === 'expired' && (
 					<div className="result-state">
 						<div className="result-icon warn">{ICONS.clock}</div>
-						<h3>{view.title}</h3>
+						<h2>{view.title}</h2>
 						<p>{view.message}</p>
 						<a className="primary-btn" href="/reserve" style={{ maxWidth: '200px' }}>
 							انتخاب دوباره
@@ -150,7 +151,7 @@ export function PaymentPage() {
 				{view.kind === 'review' && (
 					<div className="result-state">
 						<div className="result-icon warn">{ICONS.clock}</div>
-						<h3>پرداخت در حال بررسیه</h3>
+						<h2>پرداخت در حال بررسیه</h2>
 						<p>پرداختت ثبت شده و داره بررسی می‌شه؛ نتیجه‌ش به‌زودی مشخص می‌شه. لازم نیست دوباره پرداخت کنی.</p>
 						<button className="secondary-btn" id="refreshStatus" style={{ maxWidth: '200px' }} onClick={() => load()}>
 							بررسی وضعیت
@@ -160,7 +161,7 @@ export function PaymentPage() {
 				{view.kind === 'duplicate' && (
 					<div className="result-state">
 						<div className="result-icon warn">{ICONS.receipt}</div>
-						<h3>این رزرو قبلاً پرداخت شده بود</h3>
+						<h2>این رزرو قبلاً پرداخت شده بود</h2>
 						<p>پرداخت دومت هم ثبت شد و مبلغش به حسابت برمی‌گرده؛ لازم نیست کاری بکنی. اگه سؤالی داشتی با کافه تماس بگیر.</p>
 						<div className="tracking-code">{view.reservation.trackingCode}</div>
 						{view.reservation.status === 'CONFIRMED' && (
@@ -173,7 +174,7 @@ export function PaymentPage() {
 				{view.kind === 'success' && (
 					<div className="result-state">
 						<div className="result-icon ok">{ICONS.check}</div>
-						<h3>پرداخت موفق بود</h3>
+						<h2>پرداخت موفق بود</h2>
 						<p>رزروت تایید شد.</p>
 						<div className="tracking-code">{view.reservation.trackingCode}</div>
 					</div>
@@ -181,7 +182,7 @@ export function PaymentPage() {
 				{view.kind === 'fail' && (
 					<div className="result-state">
 						<div className="result-icon fail">{ICONS.x}</div>
-						<h3>پرداخت ناموفق بود</h3>
+						<h2>پرداخت ناموفق بود</h2>
 						<p>{view.message || 'میز تا پایان زمان نگه‌داری همچنان براته؛ می‌تونی دوباره تلاش کنی.'}</p>
 						<button className="primary-btn" id="retryPay" style={{ maxWidth: '180px' }} onClick={() => load()}>
 							تلاش دوباره
@@ -214,7 +215,7 @@ function Summary({ reservation, paying, onPay, onExpire }: { reservation: Reserv
 
 	return (
 		<>
-			<h3>خلاصه رزرو</h3>
+			<h2>خلاصه رزرو</h2>
 			<div style={{ marginBottom: '16px' }}>
 				<Row icon={ICONS.receipt} label="کد پیگیری" value={reservation.trackingCode} />
 				<Row icon={ICONS.table} label="میز" value={tablesText(reservation)} />

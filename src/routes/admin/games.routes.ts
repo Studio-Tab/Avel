@@ -6,6 +6,7 @@ import { ROLE_GROUPS } from '../../lib/roles.js';
 import { cardLine, parseCardLines, replaceDeckCards, type CardParseResult } from '../../services/game-cards.js';
 import { CARD_GAME_KEYS, GAMES, GAME_KEYS, isCardGameKey, isGameKey, type GameKey } from '../../services/game-catalog.js';
 import { getAdminGames, invalidateGamesCache } from '../../services/games.service.js';
+import { parseId } from '../../lib/request.js';
 
 // The games page in the admin panel: which games are shown and in what order, and the decks of the word
 // games. What the customers see on the games page is a manager decision. Mounted inside adminRouter.
@@ -24,11 +25,6 @@ const DECK_NAME_MAX = 40;
 const fa = (n: number) => n.toLocaleString('fa-IR', { useGrouping: false });
 
 type InputResult<T> = { ok: true; data: T } | { ok: false; error: string };
-
-function parseId(value: unknown): number | null {
-	const id = Number(value);
-	return Number.isInteger(id) && id > 0 ? id : null;
-}
 
 adminGamesRouter.get('/games', async (_req, res, next) => {
 	try {

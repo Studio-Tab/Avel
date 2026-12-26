@@ -4,6 +4,7 @@ import { config } from '../config.js';
 const HOST = config.paymentMode === 'live' ? 'payment.zarinpal.com' : 'sandbox.zarinpal.com';
 const REQUEST_URL = `https://${HOST}/pg/v4/payment/request.json`;
 const VERIFY_URL = `https://${HOST}/pg/v4/payment/verify.json`;
+const INQUIRY_URL = `https://${HOST}/pg/v4/payment/inquiry.json`;
 const STARTPAY_URL = `https://${HOST}/pg/StartPay`;
 
 interface ZarinpalError {
@@ -12,13 +13,18 @@ interface ZarinpalError {
 }
 
 interface ZarinpalResponse {
-	data?: { code?: number; authority?: string; ref_id?: number | string } | unknown[];
+	data?: { code?: number; authority?: string; ref_id?: number | string; status?: string } | unknown[];
 	errors?: ZarinpalError | ZarinpalError[] | unknown[];
 }
 
-function responseData(response: ZarinpalResponse): { code?: number; authority?: string; ref_id?: number | string } {
+function responseData(response: ZarinpalResponse): { code?: number; authority?: string; ref_id?: number | string; status?: string } {
 	// زرین‌پال در حالت خطا data را آرایه‌ی خالی برمی‌گرداند
 	return response.data && !Array.isArray(response.data) ? response.data : {};
+}
+
+/** The first error of an answer: sometimes an object, sometimes a list. */
+function responseError(response: ZarinpalResponse): ZarinpalError | undefined {
+	return (Array.isArray(response.errors) ? response.errors[0] : response.errors) as ZarinpalError | undefined;
 }
 
 async function fetchZarinpal(url: string, body: Record<string, unknown>): Promise<ZarinpalResponse> {
@@ -74,8 +80,7 @@ export async function requestZarinpalPayment({
 	});
 	const data = responseData(response);
 	if (data.code !== 100 || !data.authority) {
-		// errors گاهی آبجکت و گاهی آرایه‌ست؛ هر دو حالت پوشش داده می‌شه
-		const first = (Array.isArray(response.errors) ? response.errors[0] : response.errors) as ZarinpalError | undefined;
+		const first = responseError(response);
 		const gatewayMessage = first?.message;
 		const gatewayCode = first?.code;
 		throw new Error(
@@ -88,6 +93,9 @@ export async function requestZarinpalPayment({
 		raw: response as Prisma.InputJsonValue,
 	};
 }
+
+/** Zarinpal's «this was not paid». */
+const NOT_PAID = -51;
 
 export interface VerifyResult {
 	ok: boolean;
@@ -112,7 +120,10 @@ export async function verifyZarinpalPayment({ amount, authority }: { amount: num
 		authority,
 	});
 	const data = responseData(response);
-	const code = data.code;
+	const code = data.code ?? responseError(response)?.code;
+	// Only a plain «not paid» counts as one. Every other answer (too many requests, a wrong merchant code, an error page
+	// in JSON, …) says nothing about the customer's money; before, it was recorded and shown as a failed payment.
+	if (code !== 100 && code !== 101 && code !== NOT_PAID) throw new Error(`زرین‌پال وضعیت پرداخت را نگفت (کد ${code ?? '؟'}).`);
 	if ((code === 100 || code === 101) && !data.ref_id) {
 		console.error('زرین‌پال تایید موفق داد ولی ref_id نفرستاد:', JSON.stringify(response));
 	}
@@ -123,4 +134,16 @@ export async function verifyZarinpalPayment({ amount, authority }: { amount: num
 		code,
 		raw: response as Prisma.InputJsonValue,
 	};
+}
+
+export type InquiryStatus = 'PAID' | 'VERIFIED' | 'IN_BANK' | 'FAILED' | 'REVERSED';
+const INQUIRY_STATUSES: readonly string[] = ['PAID', 'VERIFIED', 'IN_BANK', 'FAILED', 'REVERSED'] satisfies InquiryStatus[];
+
+/** Where a trip to the gateway stands now. Only looks: it confirms nothing (that is verifyZarinpalPayment). */
+export async function inquireZarinpalPayment(authority: string): Promise<{ status: InquiryStatus; raw: Prisma.InputJsonValue }> {
+	if (!config.zarinpalMerchantId) throw new Error('ZARINPAL_MERCHANT_ID تنظیم نشده است.');
+	const response = await fetchZarinpal(INQUIRY_URL, { merchant_id: config.zarinpalMerchantId, authority });
+	const { status } = responseData(response);
+	if (!status || !INQUIRY_STATUSES.includes(status)) throw new Error('زرین‌پال وضعیت پرداخت را نگفت.');
+	return { status: status as InquiryStatus, raw: response as Prisma.InputJsonValue };
 }

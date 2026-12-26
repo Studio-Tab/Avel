@@ -6,6 +6,7 @@ import { Topbar } from '../../shared/chrome/Topbar';
 import { ReserveFooter } from '../common/ReserveFooter';
 import { PAYMENT_STATUS_FA, REFUND_STATUS_FA, faDateTime, faHours, faNumber, statusFa, tablesText, toman } from '../common/format';
 import type { PublicConfig, Reservation } from '../common/types';
+import { pageSearch } from '../../shared/page-data';
 import { BRAND } from '../../shared/brand';
 
 /** Used only until /api/config answers; the server decides (and checks again) in any case. */
@@ -66,7 +67,7 @@ export function InvoicePage() {
 	const [view, setView] = useState<View>({ kind: 'skeleton' });
 	const [cancelling, setCancelling] = useState(false);
 	const [cancelError, setCancelError] = useState<string | null>(null);
-	const id = new URLSearchParams(window.location.search).get('id');
+	const id = new URLSearchParams(pageSearch()).get('id');
 
 	const load = useCallback(
 		async (isCurrent: () => boolean = () => true) => {
@@ -120,6 +121,7 @@ export function InvoicePage() {
 				<a href="/reserve/profile">پروفایل</a>
 			</Topbar>
 
+			<h1 className="sr-only">فاکتور رزرو</h1>
 			<section className="card card-pad" style={{ maxWidth: '640px', marginTop: '26px' }} id="invoiceBox">
 				{view.kind === 'skeleton' && (
 					<>
@@ -170,7 +172,7 @@ function NoInvoice({ reservation }: { reservation: Reservation }) {
 		<>
 			<div className="invoice-head">
 				<div>
-					<h3 style={{ marginBottom: '6px' }}>فاکتور هنوز صادر نشده</h3>
+					<h2 style={{ marginBottom: '6px' }}>فاکتور هنوز صادر نشده</h2>
 					<span className="invoice-num">کد پیگیری {reservation.trackingCode}</span>
 				</div>
 				<span className={`status ${reservation.status}`}>{statusFa(reservation.status)}</span>
@@ -213,7 +215,7 @@ function Invoice({
 		<>
 			<div className="invoice-head">
 				<div>
-					<h3 style={{ marginBottom: '6px' }}>{`فاکتور رزرو ${BRAND.nameFa}`}</h3>
+					<h2 style={{ marginBottom: '6px' }}>{`فاکتور رزرو ${BRAND.nameFa}`}</h2>
 					<span className="invoice-num">کد پیگیری {reservation.trackingCode}</span>
 				</div>
 				<div style={{ textAlign: 'left' }}>

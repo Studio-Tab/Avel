@@ -90,7 +90,7 @@
 .product-dialog-addon-price {
 	font-size: 0.85rem;
 	font-weight: 700;
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 	white-space: nowrap;
 }
 
@@ -98,7 +98,7 @@
 .order-dialog-item-addons {
 	display: block;
 	font-size: 0.8rem;
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;

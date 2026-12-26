@@ -27,7 +27,7 @@ position: relative;
 .s-hero__bg {
 position: absolute;
 	inset: -15%;
-	background-image: url("/images/hero-bg.webp");
+	background-image: url("/images/hero-bg-s.webp");
 	background-size: cover;
 	background-position: center;
 }

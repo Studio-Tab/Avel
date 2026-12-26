@@ -109,6 +109,18 @@ resets *someone else's* password (a forgotten one) and refuses your own. Either 
 sessions end at once; the one that made the change stays signed in. The login limit counts wrong attempts only (eight
 per address and ten per username per 15 minutes), so the staff logging in and out on the café's shared connection
 never lock each other out.
+A browser that has signed in to an account before is counted apart (the `adminDevice` cookie), so wrong guesses from
+elsewhere can't lock the owner out. Easy passwords (`src/lib/password.ts`) are refused.
+
+**Sessions.** «خروج» ends that session on the server too (`src/lib/ended-sessions.ts`), so a copy of the cookie stops
+working; other devices of the same account stay signed in. New limits go through `limit()` in `src/lib/rate-limit.ts`, which
+counts an IPv6 visitor by network. A new panel route must be added to the role lists in the integration test, or it fails.
+
+**What comes from outside** (`src/middleware/request-guard.ts`). In production the server listens on `127.0.0.1` only, so nobody gets
+around nginx (`HOST` in `.env` changes it, e.g. in a container). A change (POST, PATCH, …) sent by another website's page is
+refused, and so is text the database can't store. A visitor's request may be 32 KB, the panel's 1 MB. Ids in an address or a
+body are read with `parseId` and list pages with `listPage` (`src/lib/request.ts`); the integration test sends broken input to every
+route and fails on any internal error. Behind another proxy than the one in `deploy/`, pass the `Host` header on.
 
 ## Menu: types, categories, products, add-ons
 
@@ -305,6 +317,10 @@ reservations and admin accounts, re-applies the migrations and runs the seed).
   Every trip to the gateway is its own payment (its own authority), so paying on an older gateway page still counts.
   If the hold ran out meanwhile and the table was taken, the reservation goes to «بررسی پرداخت» for a manager.
   If the reservation was already paid, the second payment is recorded as owed back.
+- **Payments nobody came back from.** Every five minutes the server asks Zarinpal (`inquiry.json`, which only looks) about payments
+  that were started and never answered, or whose answer was unclear (`reconcilePayments` in `src/services/payment.service.ts`).
+  Paid: the booking is confirmed, or goes to «نیاز به اقدام» if the table is gone. Not paid: the table is free again.
+- Only Zarinpal's plain «not paid» (−51) counts as a failed payment; any other answer waits for a check.
 - The **invoice** is issued when the reservation is paid (online, confirmed by a manager, or a staff booking), not for
   a hold. The invoice page of an unpaid reservation says so and links to the payment.
 - **Refunds:** cancelling a paid reservation records a refund owed («بازگشت وجه»; it shows under «نیاز به بررسی»).
@@ -503,11 +519,13 @@ included), «مافیا», «منچ», «شطرنج» and «تخته نرد» ne
 
 ## Production checklist
 
-- `NODE_ENV=production`, `APP_URL` = the real `https://` address.
-- Two long random `JWT_SECRET` / `ADMIN_JWT_SECRET` values.
+- The server checks `.env` when it starts (`src/config.ts`) and, if something is unsafe, stops with the whole list of what to fix.
+- `NODE_ENV=production`, `APP_URL` = the real `https://` address (the domain only, nothing after it).
+- Two different random `JWT_SECRET` / `ADMIN_JWT_SECRET` values: `openssl rand -hex 32` twice. The samples are refused.
+- `SEED_ADMIN_PASSWORD` of your own (the sample is refused); once the account exists, take it out of `.env`.
 - `PAYMENT_MODE="live"` and a real `ZARINPAL_MERCHANT_ID`.
 - An SMS provider: `src/lib/sms.ts` currently only has the console mode; the provider (sms.ir) is plugged in there.
-  The server refuses to start in production with `SMS_MODE="console"`.
+  Until then the server only starts in production as a demo (`DEMO_MODE="true"`: codes go to the log, no real payments).
 - Run behind nginx with HTTPS. Set `TRUST_PROXY` to the number of proxies in front of the app (nginx alone = 1, the default;
   Cloudflare + nginx = 2). Every rate limit depends on it: one too few and all visitors share one IP.
 - In nginx, `client_max_body_size 12m;` (its default is 1 MB, which would refuse most product photos before they

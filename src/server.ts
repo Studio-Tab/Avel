@@ -6,6 +6,7 @@ import { prisma } from './lib/prisma.js';
 import { BRAND } from './brand.js';
 import { closeLiveLines } from './routes/admin.routes.js';
 import { expireOldHolds } from './services/availability.service.js';
+import { reconcilePayments } from './services/payment.service.js';
 import { sendDueReminders } from './services/reservation.service.js';
 import { cleanupStaleTempUploads } from './lib/uploads.js';
 import { cleanupOldRecords } from './lib/cleanup.js';
@@ -24,6 +25,15 @@ const reminderJob = setInterval(
 );
 reminderJob.unref();
 
+// پرداخت‌هایی که مشتری بعدشان به سایت برنگشت
+const paymentCheck = setInterval(
+	() => {
+		reconcilePayments().catch((error) => console.error('بررسی پرداخت‌های بی‌سرانجام ناموفق بود:', error));
+	},
+	5 * 60 * 1000,
+);
+paymentCheck.unref();
+
 const uploadCleanup = setInterval(cleanupStaleTempUploads, 6 * 60 * 60 * 1000);
 uploadCleanup.unref();
 
@@ -39,7 +49,7 @@ const runningFromSource = import.meta.url.endsWith('.ts');
 const liveReload = runningFromSource && !config.isProd;
 if (liveReload) await startViteDevServer(server);
 
-server.listen(config.port, () => {
+server.listen(config.port, config.host, () => {
 	console.log(`${BRAND.nameEn} running on ${config.appUrl}${liveReload ? ' (development, live reload)' : ''}`);
 	console.log(`  site:    ${config.appUrl}/`);
 	console.log(`  reserve: ${config.appUrl}/reserve`);
@@ -54,6 +64,7 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
 	shuttingDown = true;
 	clearInterval(holdCleanup);
 	clearInterval(reminderJob);
+	clearInterval(paymentCheck);
 	clearInterval(uploadCleanup);
 	clearInterval(recordsCleanup);
 	console.log(`${signal} دریافت شد؛ در حال بستن امنِ سرور...`);

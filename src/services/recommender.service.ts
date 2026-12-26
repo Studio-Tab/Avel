@@ -1,6 +1,7 @@
 import type { CategoryKind, Prisma, TagStrictness } from '@prisma/client';
 import { prisma, type Db } from '../lib/prisma.js';
 import { getSettings, type Settings } from './settings.service.js';
+import { parseId } from '../lib/request.js';
 
 // «انتخاب برای من»: the data the customer's browser needs (questions + products with their tags), the tag
 // inheritance rule, and the admin's tag coverage. The recommendation itself runs in the browser
@@ -69,11 +70,6 @@ export function noneGroupIds(product: ProductTagSource, groupOf: ReadonlyMap<num
 // ─── Saving tags (validation + implications) ─────────────────────────────────
 
 type InputResult<T> = { ok: true; data: T } | { ok: false; error: string; status?: number };
-
-const parseId = (value: unknown): number | null => {
-	const id = Number(value);
-	return Number.isInteger(id) && id > 0 ? id : null;
-};
 
 const TAG_OPTIONS_MAX = 200;
 

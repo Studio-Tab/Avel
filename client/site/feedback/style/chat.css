@@ -152,7 +152,6 @@ width: 5px;
 	height: 5px;
 	border-radius: 50%;
 	background-color: rgba(108, 109, 116, 0.45);
-	cursor: pointer;
 	transition: background-color 0.25s ease, width 0.25s ease, border-radius 0.25s ease;
 }
 

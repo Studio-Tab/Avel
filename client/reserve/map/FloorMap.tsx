@@ -196,7 +196,7 @@ export const FloorMap = forwardRef<FloorMapHandle, Props>(function FloorMap(
 					))}
 			</div>
 			<div className={`map-wrap${wrapClassName ? ` ${wrapClassName}` : ''}`} id={wrapId}>
-				<svg viewBox="0 0 1800 900" role="img" {...svgProps} ref={svgRef} className={map ? 'roof-floor-map' : undefined}>
+				<svg viewBox="0 0 1800 900" role="group" {...svgProps} ref={svgRef} className={map ? 'roof-floor-map' : undefined}>
 					{map && (
 						<>
 							<g dangerouslySetInnerHTML={{ __html: map.baseMarkup }} />

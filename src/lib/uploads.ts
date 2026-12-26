@@ -176,8 +176,14 @@ export async function writeProductImage(webp: Buffer, { temp }: { temp: boolean 
 
 /** An upload from the admin form: converted to WebP and saved as temp-….webp until a product uses it. */
 export async function saveUploadedImage(input: Buffer): Promise<string> {
-	return writeProductImage(await toWebp(input), { temp: true });
+	// One picture is decoded at a time: a 48-megapixel photo takes some 200 MB while it is open, and a few together
+	// would take a small server down.
+	const work = lastUpload.then(() => toWebp(input));
+	lastUpload = work.catch(() => {});
+	return writeProductImage(await work, { temp: true });
 }
+
+let lastUpload: Promise<unknown> = Promise.resolve();
 
 const thumbsInWork = new Map<string, Promise<string | null>>();
 

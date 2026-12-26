@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import type { WaiterCallKind } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
 import { timeToMinutes } from '../lib/time.js';
+import { lock } from '../lib/transaction.js';
 import { ON_PLAN } from './floor-plan.service.js';
 
 // «صدا کردن گارسون»: every table has a QR code (/menu?table=<token>); a guest who scanned it can ask for the
@@ -46,13 +47,16 @@ export async function tablesWithCodes() {
 
 /** New codes for every table: the printed ones stop working (a sticker photographed and used from home). */
 export async function replaceAllCodes(): Promise<number> {
-	const tables = await prisma.cafeTable.findMany({ where: ON_PLAN, select: { id: true } });
-	await prisma.$transaction([
-		prisma.tableCallCode.deleteMany({}),
-		prisma.tableCallCode.createMany({ data: tables.map((t) => ({ tableId: t.id, token: newCallToken() })) }),
-	]);
+	const count = await prisma.$transaction(async (tx) => {
+		// two presses at once: one after the other (before, the second one failed with an internal error)
+		await lock(tx, 'table-codes');
+		const tables = await tx.cafeTable.findMany({ where: ON_PLAN, select: { id: true } });
+		await tx.tableCallCode.deleteMany({});
+		await tx.tableCallCode.createMany({ data: tables.map((t) => ({ tableId: t.id, token: newCallToken() })) });
+		return tables.length;
+	});
 	notifyCallsChanged();
-	return tables.length;
+	return count;
 }
 
 /** Whether the café takes calls now (its working hours of today, server time like the bookings). */
@@ -87,14 +91,18 @@ export type CallResult = { ok: true; call: { id: string; kind: WaiterCallKind; s
 /** A guest's call (WAITER or BILL); an open call of the same kind is returned as it is, not repeated. */
 export async function createCall(tableId: string, kind: WaiterCallKind, now = new Date()): Promise<CallResult> {
 	if (!(await isOpenNow(now))) return { ok: false, status: 409, message: 'الان ساعت کاری کافه نیست؛ درخواست فرستاده نشد.' };
-	const open = await prisma.waiterCall.findFirst({ where: { tableId, kind, status: 'OPEN', createdAt: { gte: staleBefore(now) } } });
-	if (open) return { ok: true, call: open };
-	const last = await prisma.waiterCall.findFirst({ where: { tableId }, orderBy: { createdAt: 'desc' } });
-	const wait = last ? COOLDOWN_SECONDS - Math.floor((now.getTime() - last.createdAt.getTime()) / 1000) : 0;
-	if (wait > 0) return { ok: false, status: 429, message: `چند لحظه صبر کن و دوباره بزن (${wait.toLocaleString('fa-IR')} ثانیه).` };
-	const call = await prisma.waiterCall.create({ data: { tableId, kind } });
-	notifyCallsChanged();
-	return { ok: true, call };
+	const result = await prisma.$transaction(async (tx): Promise<CallResult & { isNew?: boolean }> => {
+		// one at a time per table: before, many requests at the same moment each found no call yet, and each rang the panel
+		await lock(tx, `call:${tableId}`);
+		const open = await tx.waiterCall.findFirst({ where: { tableId, kind, status: 'OPEN', createdAt: { gte: staleBefore(now) } } });
+		if (open) return { ok: true, call: open };
+		const last = await tx.waiterCall.findFirst({ where: { tableId }, orderBy: { createdAt: 'desc' } });
+		const wait = last ? COOLDOWN_SECONDS - Math.floor((now.getTime() - last.createdAt.getTime()) / 1000) : 0;
+		if (wait > 0) return { ok: false, status: 429, message: `چند لحظه صبر کن و دوباره بزن (${wait.toLocaleString('fa-IR')} ثانیه).` };
+		return { ok: true, call: await tx.waiterCall.create({ data: { tableId, kind } }), isNew: true };
+	});
+	if (result.isNew) notifyCallsChanged();
+	return result;
 }
 
 export async function cancelCall(tableId: string, id: string): Promise<boolean> {

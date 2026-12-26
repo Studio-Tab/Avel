@@ -7,6 +7,8 @@
   --primary-text-color: #1F1516;
   --secondary-text-color: #EFEAE4;
   --tertiary-text-color: #6D5F54;
+  /* secondary text on the light backgrounds: the taupe a shade darker, so it reads at 4.5:1 even on the page's own colour */
+  --muted-text-color: #54483F;
   --quaternary-text-color: #422E2F;
 
   --header-color: #422E2F;

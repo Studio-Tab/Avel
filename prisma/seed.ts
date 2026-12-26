@@ -4,6 +4,7 @@ import path from 'node:path';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { PROJECT_ROOT } from '../src/lib/paths.js';
+import { seedPasswordProblem } from '../src/lib/password.js';
 import { ON_PLAN, applyLayout, parseLayout } from '../src/services/floor-plan.service.js';
 import { seedMenuAndQuestions } from './seed-menu.js';
 import { seedGames } from './seed-games.js';
@@ -51,14 +52,13 @@ async function main() {
 	if (!/^[a-z0-9._-]{3,32}$/.test(username)) {
 		throw new Error('SEED_ADMIN_USERNAME باید ۳ تا ۳۲ کاراکتر و فقط حروف انگلیسی کوچک، عدد، نقطه، خط تیره یا زیرخط باشد.');
 	}
-	if (password.length < 8) {
-		throw new Error('SEED_ADMIN_PASSWORD باید تنظیم شود و حداقل ۸ کاراکتر باشد.');
-	}
-
 	const existingAdmin = await prisma.adminUser.findUnique({ where: { username } });
 	if (existingAdmin) {
 		console.log(`Admin «${username}» از قبل وجود دارد؛ رمز و نقشش دست‌نخورده باقی ماند.`);
 	} else {
+		// only for a new account: once it exists, the password can be taken out of .env
+		const problem = seedPasswordProblem(username, password);
+		if (problem) throw new Error(problem);
 		const passwordHash = await bcrypt.hash(password, 10);
 		await prisma.adminUser.create({
 			data: { username, name, passwordHash, role: 'DEVELOPER', isActive: true },

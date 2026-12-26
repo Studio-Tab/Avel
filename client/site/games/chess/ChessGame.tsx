@@ -267,7 +267,7 @@ function ChessPlay({ match, setMatch }: { match: ChessMatch; setMatch: (m: Chess
 		const taken = color === 'w' ? lost.b : lost.w;
 		const lead = color === 'w' ? lost.balance : -lost.balance;
 		return (
-			<div className="ch-taken" aria-label={`مهره‌هایی که ${COLOR_FA[color]} زده`}>
+			<div className="ch-taken" role="img" aria-label={`مهره‌هایی که ${COLOR_FA[color]} زده`}>
 				{taken.map((kind, i) => (
 					<span key={i} className="ch-taken-piece">
 						<Piece kind={kind} color={color === 'w' ? 'b' : 'w'} />
@@ -287,7 +287,7 @@ function ChessPlay({ match, setMatch }: { match: ChessMatch; setMatch: (m: Chess
 				{status}
 			</p>
 			{lostRow(flipped ? 'w' : 'b')}
-			<div className={`ch-board${flipped ? ' flipped' : ''}`} role="grid" aria-label="صفحه‌ی شطرنج">
+			<div className={`ch-board${flipped ? ' flipped' : ''}`} role="group" aria-label="صفحه‌ی شطرنج">
 				{cells.map((sq) => {
 					const piece = pos.board[sq];
 					const dark = ((sq >> 3) + (sq & 7)) % 2 === 1;
@@ -313,8 +313,8 @@ function ChessPlay({ match, setMatch }: { match: ChessMatch; setMatch: (m: Chess
 							disabled={phase !== 'play' || botTurn}
 							onClick={() => tap(sq)}
 						>
-							{col === 0 && <span className="ch-rank">{8 - (sq >> 3)}</span>}
-							{row === 7 && <span className="ch-file">{'abcdefgh'[sq & 7]}</span>}
+							{col === 0 && <span className="ch-rank" aria-hidden="true">{8 - (sq >> 3)}</span>}
+							{row === 7 && <span className="ch-file" aria-hidden="true">{'abcdefgh'[sq & 7]}</span>}
 							{piece !== '.' && <Piece kind={piece.toLowerCase()} color={piece === piece.toUpperCase() ? 'w' : 'b'} />}
 						</button>
 					);

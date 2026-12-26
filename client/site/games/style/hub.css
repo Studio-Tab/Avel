@@ -42,7 +42,7 @@ body.gm-playing {
 
 .gm-hero p {
 	margin-top: 0.2rem;
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 	font-size: 0.98rem;
 	line-height: 1.9;
 }
@@ -129,7 +129,7 @@ body.gm-playing {
 }
 
 .gm-game-text span {
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 	font-size: 0.9rem;
 	line-height: 1.85;
 }
@@ -179,7 +179,7 @@ body.gm-playing {
 }
 
 .gm-empty p {
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 	font-size: 1rem;
 	line-height: 1.9;
 }

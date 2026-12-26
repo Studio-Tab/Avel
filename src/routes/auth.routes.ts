@@ -1,15 +1,15 @@
 import express, { type Request } from 'express';
 import bcrypt from 'bcryptjs';
-import rateLimit from 'express-rate-limit';
 import { prisma } from '../lib/prisma.js';
-import { clearCookie, setCookie, signAdminToken, signGuestToken, signUserToken, verifyUserToken } from '../lib/auth.js';
+import { clearCookie, endToken, knownDevice, setCookie, signAdminToken, signDeviceToken, signGuestToken, signUserToken } from '../lib/auth.js';
 import { latinDigits, normalizePhone } from '../lib/time.js';
 import { otpMessage, sendMockSms } from '../lib/sms.js';
-import { config } from '../config.js';
+import { clientKey, limit } from '../lib/rate-limit.js';
 import { randomInt } from 'crypto';
 import { optionalUser, requireUser } from '../middleware/auth.js';
 import { normalizeUsername } from '../lib/roles.js';
 import { currentUser } from '../lib/request.js';
+import { lock } from '../lib/transaction.js';
 import { toCustomerUser } from '../services/reservation.service.js';
 
 // هش bcrypt معتبر (۶۰ کاراکتر) از یک رشته‌ی تصادفی؛ فقط برای یکسان نگه داشتن زمان پاسخ
@@ -28,20 +28,16 @@ function makeOtpCode() {
 // ارسال کد: هر IP حداکثر ۱۰ پیامک در ۱۰ دقیقه، و هر شماره حداکثر یکی در دقیقه (OTP_COOLDOWN_MS، پایین‌تر).
 // قبلاً سقف ۵ ارسال روی خود شماره بود: هر کسی می‌توانست با ۵ درخواست ورود یک شماره‌ی دیگر را ۱۰ دقیقه ببندد.
 // حالا مهاجم حداکثر یک دقیقه معطلش می‌کند، و بمباران پیامکی هم به یکی در دقیقه محدود است.
-const otpKey = (req: Request): string => `${req.ip}:${normalizePhone(req.body?.phone)}`;
+const otpKey = (req: Request): string => `${clientKey(req)}:${normalizePhone(req.body?.phone)}`;
 const OTP_COOLDOWN_MS = 60 * 1000;
-const otpSendLimiter = rateLimit({
-	// در تست‌های خودکار همه‌ی درخواست‌ها از یک IP می‌آیند
-	skip: () => config.isTest,
+const otpSendLimiter = limit({
 	windowMs: 10 * 60 * 1000,
 	max: 10,
 	message: {
 		message: 'تعداد درخواست بیش از حد مجاز است؛ کمی بعد دوباره تلاش کن.',
 	},
 });
-const otpVerifyLimiter = rateLimit({
-	// در تست‌های خودکار همه‌ی درخواست‌ها از یک IP می‌آیند
-	skip: () => config.isTest,
+const otpVerifyLimiter = limit({
 	windowMs: 10 * 60 * 1000,
 	max: 10,
 	keyGenerator: otpKey,
@@ -49,9 +45,7 @@ const otpVerifyLimiter = rateLimit({
 		message: 'تعداد تلاش بیش از حد مجاز است؛ کمی بعد دوباره تلاش کن.',
 	},
 });
-const adminLoginLimiter = rateLimit({
-	// در تست‌های خودکار همه‌ی درخواست‌ها از یک IP می‌آیند
-	skip: () => config.isTest,
+const adminLoginLimiter = limit({
 	windowMs: 15 * 60 * 1000,
 	max: 8,
 	// only wrong attempts count. Before, every login did: the café's staff share one internet address, so a few
@@ -61,12 +55,18 @@ const adminLoginLimiter = rateLimit({
 		message: 'تعداد تلاش بیش از حد مجاز است؛ کمی بعد دوباره تلاش کن.',
 	},
 });
-// هر نام کاربری هم سقف خودش را دارد، تا حدس زدن رمز یک ادمین با عوض کردن IP ممکن نباشد
-const adminUserLimiter = rateLimit({
-	skip: () => config.isTest,
+// هر نام کاربری هم سقف خودش را دارد، تا حدس زدن رمز یک ادمین با عوض کردن IP ممکن نباشد.
+// A browser that has signed in to this account before is counted on its own: otherwise anybody who knows the username
+// could keep the owner locked out for ever with ten wrong passwords every 15 minutes.
+function adminLoginKey(req: Request): string {
+	const username = normalizeUsername(req.body?.username).slice(0, 64);
+	const device = knownDevice(req.cookies?.adminDevice, username);
+	return device ? `admin:${username}:${device}` : `admin:${username}`;
+}
+const adminUserLimiter = limit({
 	windowMs: 15 * 60 * 1000,
 	max: 10,
-	keyGenerator: (req) => `admin:${normalizeUsername(req.body?.username)}`,
+	keyGenerator: adminLoginKey,
 	// only wrong passwords count: the admin's own logins never lock the account
 	skipSuccessfulRequests: true,
 	message: {
@@ -81,19 +81,23 @@ authRouter.post('/otp/send', otpSendLimiter, async (req, res, next) => {
 		if (!phone) return res.status(400).json({ message: 'شماره موبایل نامعتبر است.' });
 		// قبلاً مقدار نامعتبر مستقیم به دیتابیس می‌رفت و خطای خام Prisma با کد ۵۰۰ برمی‌گشت
 		if (!OTP_PURPOSES.includes(purpose)) return res.status(400).json({ message: 'نوع درخواست نامعتبر است.' });
-		const last = await prisma.otpCode.findFirst({ where: { phone, purpose }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
-		const wait = last ? OTP_COOLDOWN_MS - (Date.now() - last.createdAt.getTime()) : 0;
-		if (wait > 0) {
+		const code = makeOtpCode();
+		const codeHash = await bcrypt.hash(code, 10);
+		// One code a minute, also for requests that arrive together: they wait for each other here. Before, all of them
+		// read «no code yet» and every one sent its own SMS.
+		const { createdOtp, wait } = await prisma.$transaction(async (tx) => {
+			await lock(tx, `otp:${purpose}:${phone}`);
+			const last = await tx.otpCode.findFirst({ where: { phone, purpose }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
+			const left = last ? OTP_COOLDOWN_MS - (Date.now() - last.createdAt.getTime()) : 0;
+			if (left > 0) return { createdOtp: null, wait: left };
+			const expiresAt = new Date(Date.now() + 2 * 60 * 1000);
+			return { createdOtp: await tx.otpCode.create({ data: { phone, purpose, codeHash, expiresAt } }), wait: 0 };
+		});
+		if (!createdOtp) {
 			const seconds = Math.ceil(wait / 1000);
 			res.setHeader('Retry-After', String(seconds));
 			return res.status(429).json({ message: `برای ارسال دوباره‌ی کد ${seconds.toLocaleString('fa-IR')} ثانیه صبر کن.` });
 		}
-		const code = makeOtpCode();
-		const codeHash = await bcrypt.hash(code, 10);
-		const expiresAt = new Date(Date.now() + 2 * 60 * 1000);
-		const createdOtp = await prisma.otpCode.create({
-			data: { phone, purpose, codeHash, expiresAt },
-		});
 		// پاک‌سازی کدهای منقضی/مصرف‌شده‌ی همین شماره تا جدول بی‌نهایت بزرگ نشود
 		prisma.otpCode
 			.deleteMany({
@@ -147,9 +151,11 @@ authRouter.post('/otp/verify', otpVerifyLimiter, async (req, res, next) => {
 
 		const match = await bcrypt.compare(latinDigits(String(code || '')).trim(), otp.codeHash);
 		if (!match) return res.status(400).json({ message: 'کد تایید اشتباه یا منقضی است.' });
-		// a code works once, also when two correct answers arrive at the same moment
-		const consumed = await prisma.otpCode.updateMany({ where: { id: otp.id, consumedAt: null }, data: { consumedAt: new Date() } });
-		if (consumed.count === 0) return res.status(400).json({ message: 'کد تایید اشتباه یا منقضی است.' });
+		// A code works once, also when two correct answers arrive at the same moment. It is only spent when everything
+		// else is right: a mistyped tracking code or a forgotten name used to cost a new SMS and a minute of waiting.
+		// (Each try still counts as one of the five.)
+		const spendCode = async () => (await prisma.otpCode.updateMany({ where: { id: otp.id, consumedAt: null }, data: { consumedAt: new Date() } })).count === 1;
+		const spent = () => res.status(400).json({ message: 'کد تایید اشتباه یا منقضی است.' });
 
 		if (purpose === 'GUEST_ACCESS') {
 			const cleanTrackingCode = latinDigits(String(trackingCode || ''))
@@ -162,6 +168,7 @@ authRouter.post('/otp/verify', otpVerifyLimiter, async (req, res, next) => {
 				return res.status(404).json({
 					message: 'رزرو با این شماره و کد پیگیری پیدا نشد.',
 				});
+			if (!(await spendCode())) return spent();
 			const token = signGuestToken({
 				phone,
 				reservationId: reservation.id,
@@ -176,6 +183,8 @@ authRouter.post('/otp/verify', otpVerifyLimiter, async (req, res, next) => {
 
 		const safeName = name ? String(name).trim().slice(0, 80) : null;
 		const existing = await prisma.user.findUnique({ where: { phone } });
+		// before, a deactivated account got its cookie and could still change its name here
+		if (existing && !existing.isActive) return res.status(403).json({ message: 'حساب کاربری غیرفعال شده است.' });
 		// A new account without a typed name takes the name of this number's last booking (e.g. a phone booking).
 		// An existing account keeps its own name unless one is typed: before, signing in without a name replaced it
 		// with the customer name of the last reservation (often booked for someone else).
@@ -189,6 +198,7 @@ authRouter.post('/otp/verify', otpVerifyLimiter, async (req, res, next) => {
 			newName = previous?.customerName?.trim() || null;
 			if (!newName) return res.status(400).json({ message: 'برای ساخت حساب، وارد کردن نام لازم است.' });
 		}
+		if (!(await spendCode())) return spent();
 
 		const user = await prisma.user.upsert({
 			where: { phone },
@@ -233,6 +243,7 @@ authRouter.post('/logout', optionalUser, async (req, res) => {
 			.update({ where: { id: req.user.id }, data: { tokenVersion: { increment: 1 } } })
 			.catch((error) => console.error('باطل‌کردن توکن هنگام خروج ناموفق بود:', error));
 	}
+	endToken(req.cookies?.guestToken, 'guest');
 	clearCookie(res, 'userToken');
 	clearCookie(res, 'guestToken');
 	res.json({ message: 'خروج انجام شد.' });
@@ -254,6 +265,7 @@ authRouter.post('/admin/login', adminLoginLimiter, adminUserLimiter, async (req,
 		const ok = await bcrypt.compare(password, hashToCompare);
 		if (!admin || !admin.isActive || !ok) return res.status(401).json({ message: 'اطلاعات ورود اشتباه است.' });
 		setCookie(res, 'adminToken', signAdminToken(admin));
+		if (!knownDevice(req.cookies?.adminDevice, username)) setCookie(res, 'adminDevice', signDeviceToken(username));
 		res.json({
 			message: 'ورود ادمین انجام شد.',
 			admin: { id: admin.id, username: admin.username, name: admin.name, role: admin.role },
@@ -263,7 +275,8 @@ authRouter.post('/admin/login', adminLoginLimiter, adminUserLimiter, async (req,
 	}
 });
 
-authRouter.post('/admin/logout', (_req, res) => {
+authRouter.post('/admin/logout', (req, res) => {
+	endToken(req.cookies?.adminToken, 'admin');
 	clearCookie(res, 'adminToken');
 	res.json({ message: 'خروج ادمین انجام شد.' });
 });

@@ -21,3 +21,19 @@ export function currentAdmin(req: Request): AdminUser {
 	if (!req.admin) throw createHttpError(401, 'ورود ادمین لازم است.');
 	return req.admin;
 }
+
+/** The largest number an id column holds; a larger one was an internal error instead of «not found». */
+const ID_MAX = 2_147_483_647;
+
+/** A row's id (1, 2, …) from an address or a body, or null. */
+export function parseId(value: unknown): number | null {
+	if (typeof value !== 'number' && typeof value !== 'string') return null;
+	const id = Number(value);
+	return Number.isInteger(id) && id > 0 && id <= ID_MAX ? id : null;
+}
+
+/** `?limit=&offset=` of the panel's lists: always whole numbers within reason, whatever was sent. */
+export function listPage(query: Request['query']): { take: number; skip: number } {
+	const whole = (value: unknown, fallback: number) => Math.trunc(Number(queryString(value)) || fallback);
+	return { take: Math.min(Math.max(whole(query.limit, 100), 1), 200), skip: Math.min(Math.max(whole(query.offset, 0), 0), 1_000_000) };
+}

@@ -15,6 +15,7 @@ import {
 	replaceCategoryTags,
 	replaceProductTags,
 } from '../../services/recommender.service.js';
+import { parseId } from '../../lib/request.js';
 
 // «انتخاب برای من» in the admin panel: tag groups (the questions) and their options, a product's and a
 // category's tags, bulk tagging and coverage. Mounted inside adminRouter (requireAdmin has already run).
@@ -41,11 +42,6 @@ const OPTIONS_PER_GROUP_MAX = 12;
 const KEY_PATTERN = /^[a-z][a-z0-9_-]{1,31}$/;
 
 type InputResult<T> = { ok: true; data: T } | { ok: false; error: string; status?: number };
-
-function parseId(value: unknown): number | null {
-	const id = Number(value);
-	return Number.isInteger(id) && id > 0 ? id : null;
-}
 
 // ─── Tag groups ───────────────────────────────────────────────────────────────
 
@@ -282,6 +278,7 @@ adminTagsRouter.put('/tag-groups/:id/options/order', requireManager, async (req,
 		if (!groupId) return res.status(400).json({ message: 'شناسه نامعتبر است' });
 		const raw: unknown = req.body?.ids;
 		const ids = Array.isArray(raw) ? raw.map(parseId) : [];
+		if (!(await prisma.tagGroup.findUnique({ where: { id: groupId }, select: { id: true } }))) return res.status(404).json({ message: 'گروه یافت نشد' });
 		const existing = await prisma.tagOption.findMany({ where: { groupId }, select: { id: true } });
 		const valid =
 			ids.length === existing.length &&

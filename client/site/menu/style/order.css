@@ -239,7 +239,7 @@ display: block;
 display: flex;
 	align-items: center;
 	justify-content: center;
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 }
 
 .product-dialog-description[hidden] {
@@ -392,7 +392,7 @@ font-size: 1.25rem;
 display: block;
 	margin-top: 0.15rem;
 	font-size: 0.8rem;
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 }
 
 .order-dialog-close {
@@ -412,7 +412,7 @@ width: 2rem;
 padding: 1rem;
 	border-radius: 1rem;
 	background: rgba(255, 255, 255, 0.35);
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 	font-size: 0.95rem;
 	line-height: 1.8;
 }
@@ -429,7 +429,7 @@ display: flex;
 
 .order-dialog-item-quantity-text {
 font-size: 0.8rem;
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 }
 
 .order-dialog-item-controls {
@@ -449,7 +449,7 @@ padding: 0.35rem 0.6rem;
 
 .order-dialog-note {
 border-radius: 1rem;
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 	font-size: 0.85rem;
 	line-height: 1.8;
 }
@@ -519,7 +519,7 @@ font-size: 1.25rem;
 .product-dialog-description {
 font-size: 0.92rem;
 	line-height: 1.9;
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 }
 
 .product-dialog-footer {
@@ -619,7 +619,7 @@ font-size: 1.35rem;
 display: block;
 	margin-top: 0.15rem;
 	font-size: 0.85rem;
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 }
 
 .order-dialog-close {
@@ -644,7 +644,7 @@ border-radius: 1rem;
 .order-empty-state {
 padding: 1rem;
 	background: rgba(255, 255, 255, 0.35);
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 	font-size: 0.95rem;
 	line-height: 1.8;
 }
@@ -656,7 +656,7 @@ padding: 0.8rem;
 
 .order-dialog-item-quantity-text,
 .order-dialog-note {
-color: var(--tertiary-text-color);
+color: var(--muted-text-color);
 }
 
 .order-dialog-item-quantity-text {
@@ -741,7 +741,7 @@ font-size: 1.4rem;
 .product-dialog-description {
 font-size: 0.98rem;
 	line-height: 1.9;
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 }
 
 .product-dialog-footer {
@@ -846,7 +846,7 @@ font-size: 1.35rem;
 display: block;
 	margin-top: 0.15rem;
 	font-size: 0.85rem;
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 }
 
 .order-dialog-close {
@@ -871,7 +871,7 @@ border-radius: 1rem;
 .order-empty-state {
 padding: 1rem;
 	background: rgba(255, 255, 255, 0.35);
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 	font-size: 0.95rem;
 	line-height: 1.8;
 }
@@ -883,7 +883,7 @@ padding: 0.8rem;
 
 .order-dialog-item-quantity-text,
 .order-dialog-note {
-color: var(--tertiary-text-color);
+color: var(--muted-text-color);
 }
 
 .order-dialog-item-quantity-text {
@@ -972,7 +972,7 @@ font-size: 1.45rem;
 .product-dialog-description {
 font-size: 1rem;
 	line-height: 1.9;
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 }
 
 .product-dialog-footer {

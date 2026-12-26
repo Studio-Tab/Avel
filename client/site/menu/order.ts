@@ -68,7 +68,7 @@ function normalizeItems(items: unknown): OrderItem[] {
 	return result;
 }
 
-const emptyOrder = (): Order => ({ expiresAt: Date.now() + ORDER_EXPIRE_MS, items: [] });
+export const emptyOrder = (): Order => ({ expiresAt: Date.now() + ORDER_EXPIRE_MS, items: [] });
 
 export function loadOrder(): Order {
 	let raw: { expiresAt?: unknown; items?: unknown } | null = null;

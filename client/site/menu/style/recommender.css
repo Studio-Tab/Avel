@@ -208,7 +208,7 @@ body.recommender-open {
 	display: inline-flex;
 	align-items: center;
 	gap: 0.4rem;
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 	font-size: 0.85rem;
 	font-weight: 700;
 }
@@ -281,7 +281,7 @@ body.recommender-open {
 .rec-loading {
 	font-size: 0.9rem;
 	line-height: 1.9;
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 }
 
 .rec-note {
@@ -402,7 +402,7 @@ body.recommender-open {
 	margin-top: -0.3rem;
 	padding: 0.25rem 0.35rem;
 	background: none;
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 	font-size: 0.82rem;
 	font-weight: 600;
 	opacity: 0.8;
@@ -455,7 +455,7 @@ body.recommender-open {
 
 .rec-ghost {
 	background: transparent;
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 }
 
 .rec-ghost:hover {
@@ -568,7 +568,7 @@ body.recommender-open {
 	overflow: hidden;
 	border-radius: 0.9rem;
 	background: rgba(38, 46, 54, 0.08);
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 }
 
 .rec-card-pic img {
@@ -607,13 +607,13 @@ body.recommender-open {
 .rec-card-reason {
 	font-size: 0.8rem;
 	line-height: 1.7;
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 }
 
 .rec-card-go {
 	padding-left: 0.3rem;
 	font-size: 1.4rem;
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 }
 
 .rec-round2 {
@@ -658,7 +658,7 @@ body.recommender-open {
 }
 
 .rec-back {
-	color: var(--tertiary-text-color);
+	color: var(--muted-text-color);
 }
 
 .rec-back span {

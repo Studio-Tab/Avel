@@ -1,16 +1,13 @@
-import { config } from '../config.js';
 import express, { type Request } from 'express';
 import { currentUser } from '../lib/request.js';
 import { prisma } from '../lib/prisma.js';
 import { optionalUser, requireUser } from '../middleware/auth.js';
 import { cancelReservation, createReservationHold, getReservationFull, toCustomerReservation } from '../services/reservation.service.js';
 import { verifyGuestToken } from '../lib/auth.js';
-import rateLimit from 'express-rate-limit';
+import { limit } from '../lib/rate-limit.js';
 
 // هر HOLD میزها را تا چند دقیقه قفل می‌کند، پس باید محدود باشد
-const holdLimiter = rateLimit({
-	// در تست‌های خودکار همه‌ی درخواست‌ها از یک IP می‌آیند
-	skip: () => config.isTest,
+const holdLimiter = limit({
 	windowMs: 10 * 60 * 1000,
 	max: 10,
 	message: { message: 'تعداد درخواست رزرو بیش از حد مجاز است؛ کمی بعد دوباره تلاش کن.' },
